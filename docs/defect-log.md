@@ -3,21 +3,29 @@
 Every defect found in AI-generated code, recorded when it is found.
 
 This is the primary Verification & Validation artifact for the project report.
-The brief asks how AI output was verified; this table is the evidence. It cannot
-be reconstructed later from memory — add a row at the time, even a rough one.
+The brief asks how AI output was verified; this table is the evidence. It
+cannot be reconstructed later from memory — add a row at the time, even a
+rough one.
 
-Record the defect whatever found it: a failing test you wrote first, the
+Record the defect whatever found it: a failing test written first, the
 `reviewer` agent, the `adversarial-tester` agent, your own reading, or a bug
 that surfaced at runtime.
 
 | # | Date | Increment | Component | How found | Defect | Severity | Fix | Root cause |
 |---|---|---|---|---|---|---|---|---|
-| | | | | | | | | |
+| 1 | 2026-12-04 | 1 | `pom.xml` | Build failure | `org.testcontainers:postgresql` and `:junit-jupiter` declared with no `<version>`; Maven refused to read the project | major | Removed Testcontainers; migration tests run against a real PostgreSQL database and CI uses a service container | Outdated library knowledge — Spring Boot 3's parent manages Testcontainers versions, Boot 4.2's does not |
+| 2 | 2026-12-04 | 1 | `CustomerRegistrationService` | Manual review | `existsByEmailIgnoreCase` then `save` is a read-then-write; concurrent registration of one email lets both pass the check, and the loser's `DataIntegrityViolationException` was unhandled, returning 500 instead of 409 | major | Catch `DataIntegrityViolationException` and rethrow as `DuplicateEmailException`; use `saveAndFlush` so the constraint fails inside the try block rather than at commit | Check-then-act race; the uniqueness guarantee lives in the database index, not in the pre-check |
+| 3 | 2026-12-04 | 1 | `SchemaMigrationTest` | Pre-emptive review | **Withdrawn — not a defect.** AssertJ was assumed unavailable in test scope; it is in fact present transitively via the per-technology test starters, as `CustomerRegistrationIntegrationTest` demonstrates | — | None needed; the JUnit 5 assertions were kept as they were already written | Over-correction: an unverified assumption about Boot 4 led to avoiding a library that works. Recorded rather than deleted, because a false positive is also a finding about AI-assisted verification |
+| 4 | 2026-12-04 | 1 | `AuthenticationFlowTest` | Compile error | `Cannot resolve symbol 'AutoConfigureMockMvc'` — imported from `org.springframework.boot.test.autoconfigure.web.servlet` | major | Import corrected to `org.springframework.boot.webmvc.test.autoconfigure`; the `spring-boot-starter-webmvc-test` dependency was already present | Outdated library knowledge — Boot 4's modularization moved the slice annotations into per-technology test modules |
+| 5 | 2026-12-04 | 1 | `AuthenticationFlowTest` | Test failure | Context failed to load: `Failed to determine a suitable driver class`. The test declared no Testcontainers container and no datasource, while the three pre-existing test classes each declared their own | major | Introduced `AbstractIntegrationTest` holding one container and one set of annotations; all integration tests extend it | Incomplete context when generating the test: the existing test classes were not inspected first, so their per-class container pattern was neither followed nor replaced |
+| 6 | 2026-12-04 | 1 | test suite | Review during defect 5 | Three test classes each started their own PostgreSQL container, and one used `RANDOM_PORT` while others used the default web environment, producing three application contexts and three containers for one suite | minor | Same fix as defect 5; all classes now share one cached context | Duplication that accumulated because each test class was written in isolation |
+| 7 | 2026-12-04 | 1 | `AbstractIntegrationTest` | Test failure | The shared container used `@Testcontainers` + `@Container`, which is a per-class lifecycle: a new container started for each test class while Spring reused its cached application context, so the datasource kept pointing at the first container's port after it had been stopped. Later classes failed with `Connection to localhost:32789 refused` after 30-second Hikari timeouts | major | Replaced with the singleton-container pattern: a static field started in a static initialiser, no lifecycle annotations, cleaned up by Ryuk at JVM exit. Verified: 28 tests pass, one container, suite time 4m44s to 8.8s | Fix for defects 5 and 6 was introduced without accounting for the interaction between two independent lifecycles — JUnit's per-class container and Spring's cross-class context cache |
 
 ## Column notes
 
 - **How found** — test-first, reviewer agent, adversarial-tester agent, manual
-  review, runtime. Keep the vocabulary fixed so the column can be counted.
+  review, runtime, build failure. Keep the vocabulary fixed so the column can
+  be counted.
 - **Severity** — `critical` (security, data loss, wrong recommendations),
   `major` (feature broken), `minor` (cosmetic, logging, naming).
 - **Root cause** — why the AI produced it: ambiguous instruction, missing
@@ -25,7 +33,43 @@ that surfaced at runtime.
   misread specification, my own specification error. This column is what makes
   the report interesting rather than a list of bugs.
 
-## What to do with it at the end
+## Running observation
+
+Two of the first six entries share one root cause: **assumptions that were
+correct for Spring Boot 3 and are wrong for Boot 4.2** (defects 1 and 4). A
+third, entry 3, was an over-correction in the same direction — avoiding a
+library that in fact works. Boot 4 moved to
+Jakarta EE 11 and Jackson 3, renamed the web starter, split the test starter,
+and dropped some managed dependency versions. Most training data predates it.
+
+Mitigation adopted after defect 1: check a library's current version and
+coordinates against the registry before declaring the dependency, rather than
+assuming the framework parent manages it. Defects 1 and 3 would each have been
+avoided by one lookup.
+
+Extended after defect 4: the same applies to *package* locations, not just
+versions. Boot 4 gives every module a dedicated `org.springframework.boot.<module>`
+package, so any Boot annotation whose import came from memory needs checking
+against the 4.x reference rather than a 3.x example.
+
+Extended after defects 5 and 6: read the existing test classes before adding
+one. Both were caused by generating a test in isolation rather than against
+the conventions already in the codebase — the opposite failure to 1 and 4, and
+not fixable by a registry lookup.
+
+Defect 7 is the most instructive so far: it was introduced *by the fix* for 5
+and 6. The per-class container lifecycle and Spring's cross-class context
+cache are each individually correct, and only their interaction is wrong. A
+fix that passes the test that motivated it is not evidence that it is right —
+7 only appeared when the whole suite ran, because the single class under test
+had nothing to share a stale context with.
+
+Entry 3 is kept in the table although it was withdrawn. An assumption that
+proved unnecessarily cautious is as much a finding about AI-assisted
+development as one that proved wrong, and deleting it would make the log look
+tidier than the work actually was.
+
+## What to do with this at the end
 
 Count by **how found** and by **root cause**. Those two counts answer the
 brief's question directly: which verification methods actually caught things,

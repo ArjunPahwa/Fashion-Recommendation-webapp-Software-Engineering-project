@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fashion-rec-db
+    environment:
+      POSTGRES_DB: fashionrec
+      POSTGRES_USER: fashionrec
+      # Local development only. The application reads its credentials from
+      # environment variables; nothing here is used in any deployed setting.
+      POSTGRES_PASSWORD: localdev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fashionrec -d fashionrec"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:

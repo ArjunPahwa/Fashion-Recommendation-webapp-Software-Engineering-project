@@ -1,13 +1,10 @@
 package com.example.softwareproject;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class SoftwareProjectApplicationTests {
+class SoftwareProjectApplicationTests extends AbstractIntegrationTest {
 
     @Test
     void contextLoads() {
     }
-
 }
