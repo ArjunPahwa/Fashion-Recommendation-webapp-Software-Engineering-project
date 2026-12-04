@@ -1,0 +1,172 @@
+# Software Development Process — XP, as actually applied
+
+Status: process definition. Written before implementation begins.
+
+This document states which Extreme Programming practices this project adopts,
+which it adapts, which it does not adopt, and why. It is written before any
+code so that the claim "this project used XP" can be checked against it rather
+than asserted.
+
+---
+
+## 1. Why XP rather than Scrum
+
+Scrum is defined by its roles: a Product Owner who owns the backlog, a Scrum
+Master who serves and protects the team, and a self-organising cross-functional
+team of six plus or minus three that commits as a group. The ceremonies that
+give Scrum its substance — sprint planning negotiation, the daily stand-up,
+the review with stakeholders, the retrospective — all presuppose several
+people.
+
+This is a single-developer project. Playing all three roles would make the
+ceremonies theatre.
+
+XP is defined by *practices* rather than roles. Each practice either shows up in
+the repository or it does not, which makes the claim verifiable: test-first
+development is visible in commit order, continuous integration in the CI run
+history, small releases in the tags, refactoring in the diffs.
+
+Kanban was also considered and rejected: it would be defensible solo, but it
+produces far fewer artifacts, and the project brief explicitly asks for
+backlogs and burndown charts.
+
+---
+
+## 2. Practices adopted
+
+| Practice | How it is applied | Evidence produced |
+|---|---|---|
+| Test-first development | No production code without a failing test first. The test tables in `docs/design/*.md` are the specification those tests implement | Commit order; test files |
+| Incremental planning | A prioritised product backlog; only the next iteration planned in detail; re-prioritised at each iteration boundary | `product-backlog.md`; per-iteration logs |
+| Small releases | One tagged increment per iteration, each delivering working tested software | Git tags |
+| Continuous integration | GitHub Actions on every push; a red build is fixed before new work | CI run history |
+| Refactoring | Continuous, with named refactorings recorded when structural | Diffs; iteration logs |
+| Simple design | One backend, one ML service, no Kafka, Redis, or multiple instances. `CLAUDE.md` §8 lists what is deliberately excluded | `CLAUDE.md` |
+| Sustainable pace | No crunch; velocity tracked per iteration rather than hours worked | Velocity table |
+| Coding standards | Stated in `CLAUDE.md` §2 and enforced in review and CI | `CLAUDE.md`; linter config |
+
+---
+
+## 3. Practices adapted
+
+### On-site customer
+
+XP wants a customer embedded full-time, writing acceptance tests as development
+proceeds. The customer here is the course supervisor, reachable
+asynchronously. One real feedback cycle has already occurred: the initial
+proposal was revised after feedback that it under-emphasised customizability
+and programmability, which is what produced the policy engine as the project's
+central contribution.
+
+Adaptation: customer feedback is sought at iteration boundaries rather than
+continuously, and recorded. Acceptance criteria are written by the developer
+from the approved proposal rather than by the customer.
+
+### Planning game
+
+XP splits planning between customer and team: the customer knows business
+value, the team knows cost. Here one person holds both. The split is preserved
+artificially by deriving business value from the approved proposal and the
+assessment criteria, rather than from developer preference — a story is
+high-priority because the proposal commits to it, not because it is
+interesting to build.
+
+---
+
+## 4. Practices NOT adopted
+
+### Pair programming
+
+Not adopted. It is a social practice whose value lies in knowledge sharing
+across a team, collective ownership, and continuous peer review. None is
+achievable in a single-developer project.
+
+**An AI coding assistant is not a substitute.** XP's pairs rotate so that
+knowledge spreads and the project's risk falls when a team member leaves; an
+assistant rotates through no team and shares knowledge with no colleague. It
+bears no responsibility for the code. The first value of the Agile Manifesto is
+individuals and interactions *over* processes and tools, and an assistant is on
+the tools side of that sentence.
+
+The review function pair programming provides is instead covered by:
+
+- test-first development, where the test is written by the developer before the
+  assistant produces an implementation
+- mandatory self-review of all generated code before commit
+- an independent fresh-context review agent run on each increment's diff, which
+  has not seen the conversation that produced the code
+- static analysis and continuous integration as an automated second look
+
+### Collective code ownership
+
+Not applicable. Team of one.
+
+---
+
+## 5. The deviation that needs stating plainly
+
+**This project performs substantial up-front design, which orthodox XP does
+not.** Four subsystem specifications — policy engine, orchestrator, scheduler,
+explanation validator — were written in full before implementation began. XP's
+simple design practice would instead let the design emerge through refactoring.
+
+This is deliberate, and it is driven by the assessment rather than by
+engineering preference. The project brief requires that:
+
+- the architecture is owned by the student even where an agent writes the code
+- UML diagrams reflect a design the student instructed the AI to build
+- complex custom logic is documented algorithmically before it is generated
+- the student can fully explain the generated logic
+
+Those requirements are incompatible with letting the design of the policy
+engine emerge from the code. Writing the specification first is also the
+mechanism by which the AI is constrained: the specification is the input the
+assistant is given, which is what makes the architecture the student's.
+
+The deviation is bounded, not total:
+
+- the specifications define behaviour and invariants, not implementation
+- each specification's test table is the set of failing tests to write first,
+  so test-first discipline is preserved within each iteration
+- specifications are revised when implementation reveals them to be wrong, and
+  those revisions are recorded as evidence of iteration rather than hidden
+- no code was written before its iteration
+
+Honest summary for the report: **plan-driven design, agile delivery.** The
+process is XP in its delivery practices and plan-driven in its design phase,
+and the reason is the assessment's architectural-ownership requirement. Claiming
+orthodox XP would be false.
+
+---
+
+## 6. Iteration mechanics
+
+- **Length**: one week.
+- **Planning**: at each iteration start, re-prioritise the backlog, select
+  stories up to the available velocity, break them into tasks.
+- **Estimation**: ideal days, half-day granularity. The first iteration's
+  velocity is a guess; subsequent iterations use the previous iteration's
+  actual completed points — XP's "yesterday's weather". Estimates are never
+  revised retrospectively to match what happened.
+- **Closing**: tag the increment, write the iteration log while the detail is
+  fresh, record velocity, run the review agent, and hold a written
+  retrospective.
+- **Re-prioritisation is expected.** Stories dropped, split, or deferred are
+  recorded with the reason. A backlog that never changes is evidence the
+  process was not agile.
+
+---
+
+## 7. Artifacts produced per iteration
+
+| Artifact | Location |
+|---|---|
+| Story cards with estimates and actuals | `product-backlog.md`, iteration section |
+| Task breakdown | Iteration log |
+| Velocity | `velocity.md` |
+| Burndown | Iteration log, from task completion dates |
+| Review agent findings | Iteration log |
+| Defects found in generated code | `../defect-log.md` |
+| AI tooling, prompts, refinement | `../ai-log/increment-NN.md` |
+| Retrospective | Iteration log |
+| Tag | `git tag iteration-NN` |
