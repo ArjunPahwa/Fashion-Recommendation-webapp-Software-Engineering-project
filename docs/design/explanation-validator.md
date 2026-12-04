@@ -1,0 +1,268 @@
+# Explanation Generation and Validation — Design Specification
+
+Status: design, pre-implementation. Authored before any code.
+
+Package: `com.example.softwareproject.explanation`
+
+---
+
+## 1. The problem this solves
+
+The research pipeline already asks a local LLM for recommendation
+explanations, and its prompt carries a long list of constraints: never say
+"preference", never invent counts, treat supplied counts as exact, acknowledge
+absent evidence. Those constraints are **instructions only**. Nothing checks
+the output. A model that ignores them produces a confident, fluent,
+unverifiable claim about a customer's purchase history, and the system has no
+way to know.
+
+This subsystem makes those constraints enforceable.
+
+---
+
+## 2. Core design decision: make the output checkable by construction
+
+Validating free prose is unreliable — it needs the system to understand what a
+sentence claims. So the LLM is not asked for prose alone. It is asked for
+**structured output in which every factual claim is declared separately and
+cites the evidence it rests on**.
+
+```json
+{
+  "explanations": [
+    {
+      "productId": "0123456789",
+      "rank": 1,
+      "text": "A black jersey top. The customer previously purchased items in Black 53 times, and items in the Jersey Basic group 12 times.",
+      "claims": [
+        { "attribute": "colour_group",  "value": "Black",        "count": 53 },
+        { "attribute": "product_group", "value": "Jersey Basic", "count": 12 }
+      ]
+    }
+  ]
+}
+```
+
+Validation is then a comparison of structured values against structured
+evidence, not an attempt to parse meaning. This is what turns an unverifiable
+step into a verifiable one, and it is the central engineering claim of this
+subsystem.
+
+---
+
+## 3. Evidence construction
+
+Built in Spring Boot from Postgres, before any prompt exists. This is a port of
+`build_product_evidence` from the research pipeline, moved from pandas to SQL.
+
+For each recommended product, for each of its attributes
+(`product_type`, `colour_group`, `product_group`, `department`), count the
+customer's prior purchases carrying that attribute value.
+
+```
+Evidence {
+  productId
+  attributes: Map<attribute, value>
+  counts:     Map<attribute, int>     // 0 is a legitimate value and must be present
+}
+```
+
+A count of zero is recorded explicitly, never omitted. An absent key and a zero
+count are different facts, and the validator must be able to tell "no purchases
+of this colour" from "this attribute was not supplied."
+
+The evidence set is the **sole** source of truth for validation. Nothing the
+model returns is accepted because it looks plausible.
+
+---
+
+## 4. Validation rules
+
+Applied per explanation. An explanation fails if any rule fails.
+
+| # | Rule | Rationale |
+|---|---|---|
+| 1 | `productId` is in the recommendation set | Catches explanations of products that were never recommended |
+| 2 | Every claim's `(attribute, value, count)` matches an evidence row exactly | The core check |
+| 3 | Every integer appearing in `text` also appears as a `count` in `claims` | Catches a fabricated number embedded in prose while `claims` stays honest |
+| 4 | `text` contains no forbidden vocabulary | `preference`, `preferred`, `prefers`, `favourite`, `favorite`, `loves`, `likes`, `enjoys` — frequency is behaviour, not preference |
+| 5 | A claim with `count = 0` is not phrased as supporting evidence | Zero evidence must be acknowledged, not asserted |
+| 6 | `text` is between 1 and 2 sentences | The prompt's stated length limit, enforced |
+| 7 | No claim references an attribute outside the evidence attribute set | Catches invented attributes |
+
+Rule 3 is the load-bearing one. A model can emit correct `claims` and still
+write "purchased black items 73 times" in the prose. Scanning the text for
+integers and requiring each to appear in `claims` catches that, and integer
+extraction is reliable precisely because it does not involve understanding
+meaning.
+
+Rules 2 and 3 together mean a number can only reach the user if it came from
+the database.
+
+---
+
+## 5. Retry and fallback
+
+Validation is **per explanation**, and retry is per explanation. If nine of ten
+validate, only the tenth is regenerated. Regenerating all ten wastes the nine
+that were correct and risks breaking them.
+
+```
+attempt 1:  standard prompt
+            → validate each explanation
+            → keep those that pass
+
+attempt 2:  for the failures only, prompt again with the specific violations
+            named: "you claimed colour_group Black count 73; the evidence says
+            53", plus the evidence re-stated
+            → validate
+
+attempt 3:  as attempt 2, with the failing products reduced to one per request
+            → validate
+
+after 3:    deterministic template for anything still failing
+```
+
+### 5.1 Template fallback
+
+Generated from the evidence by string construction, so it is valid by
+definition:
+
+```
+"{product_type} in {colour}. The customer previously purchased
+ {colour_count} items in this colour and {group_count} items in this
+ product group."
+```
+
+Where a count is zero the clause is replaced with an explicit acknowledgement
+rather than omitted: "no previous purchases recorded in this colour."
+
+The template is not a failure mode to hide. The response marks the explanation
+`source = TEMPLATE`, and that is surfaced in the admin interface.
+
+---
+
+## 6. Asynchronous generation
+
+Explanations never block a recommendation response. The 500 ms p95 budget has
+no room for local LLM inference, which takes seconds.
+
+```
+GET /recommendations           → returns immediately, each item carries
+                                 explanationStatus: READY | PENDING
+                                 and explanation when READY
+
+Explanation job                → generates, validates, retries, caches
+
+GET /recommendations/{id}/explanations
+                               → returns whatever is READY now
+```
+
+### 6.1 Cache key
+
+```
+hash(customerId, orderedProductIds, evidenceVersion, promptVersion, modelName)
+```
+
+All five components matter. Omitting `promptVersion` serves explanations
+generated under an older set of constraints. Omitting `evidenceVersion` serves
+an explanation whose counts were true last week — which is precisely the
+failure this subsystem exists to prevent.
+
+---
+
+## 7. Metrics (and why they are a deliverable)
+
+Recorded per attempt, per explanation:
+
+```sql
+CREATE TABLE explanation_attempt (
+  id             UUID PRIMARY KEY,
+  customer_id    TEXT        NOT NULL,
+  product_id     TEXT        NOT NULL,
+  attempt        INT         NOT NULL,
+  outcome        TEXT        NOT NULL,  -- VALID | INVALID | MALFORMED | TIMEOUT
+  violations     TEXT[],                -- rule numbers that failed
+  latency_ms     INT,
+  model_name     TEXT        NOT NULL,
+  prompt_version TEXT        NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL
+);
+```
+
+This table answers a question the project brief asks directly: how was the AI's
+output verified, and what did verification catch? The first-attempt validation
+rate and the distribution of violated rules are a measured result about a local
+8B model's constraint adherence — not a claim that the constraints were
+followed.
+
+Report these honestly, including a high failure rate if that is what occurs. A
+validator that never fires has not been shown to work.
+
+---
+
+## 8. States
+
+Per explanation:
+
+```
+PENDING ──> GENERATING ──> VALID
+                  │
+                  ├──> INVALID ──> GENERATING    (attempt < 3)
+                  │          └──> TEMPLATE       (attempts spent)
+                  │
+                  ├──> MALFORMED ──> GENERATING  (JSON unparseable)
+                  │            └──> TEMPLATE
+                  │
+                  └──> TIMEOUT ──> TEMPLATE      (LLM unreachable)
+```
+
+`VALID` and `TEMPLATE` are terminal. There is no state in which an unvalidated
+explanation reaches a customer.
+
+---
+
+## 9. Required tests
+
+| Area | Case | Expected |
+|---|---|---|
+| Rule 1 | Explanation for a product not in the set | Invalid, rule 1 |
+| Rule 2 | Claim count 73 where evidence says 53 | Invalid, rule 2 |
+| Rule 2 | Claim value "Dark Blue" where evidence says "Blue" | Invalid, rule 2 |
+| Rule 2 | Claim exactly matching evidence | Valid |
+| Rule 3 | Correct `claims`, fabricated number in `text` | Invalid, rule 3 |
+| Rule 3 | A number in `text` that is a product size, not a count | Invalid — documented limitation; the prompt forbids other numerals |
+| Rule 4 | Text containing "preference" | Invalid, rule 4 |
+| Rule 4 | Text containing "Preferred" (capitalised) | Invalid — matching is case-insensitive |
+| Rule 5 | Claim with count 0 asserted as evidence | Invalid, rule 5 |
+| Rule 5 | Count 0 explicitly acknowledged as absent | Valid |
+| Rule 6 | Three-sentence text | Invalid, rule 6 |
+| Rule 7 | Claim on an attribute not in the evidence set | Invalid, rule 7 |
+| Retry | 9 of 10 valid | Only the 1 failure regenerated |
+| Retry | Failure on attempt 1, pass on attempt 2 | Valid, attempt recorded as 2 |
+| Retry | Failure on all 3 attempts | Template, `source = TEMPLATE` |
+| Retry | Violations are named in the attempt-2 prompt | Prompt contains the expected and actual values |
+| Malformed | LLM returns prose instead of JSON | `MALFORMED`, retried |
+| Malformed | LLM returns JSON missing `claims` | `MALFORMED`, retried |
+| Malformed | LLM returns valid JSON with an empty explanations array | `MALFORMED`, retried |
+| Timeout | Ollama unreachable | Template immediately, no retry loop |
+| Template | Evidence with all counts zero | Template acknowledges absence, passes all rules |
+| Template | Template output run through the validator | Valid by construction |
+| Async | Recommendation request while explanations pending | Returns with `explanationStatus: PENDING`, under latency budget |
+| Cache | Same inputs twice | Second call served from cache, no LLM invocation |
+| Cache | `promptVersion` changed | Cache miss, regenerated |
+| Cache | Evidence changed after a new purchase | Cache miss, regenerated |
+
+---
+
+## 10. Known limitation to state in the report
+
+Rule 3 scans for integers. A legitimate numeral in the product name — a size,
+a product code — would be flagged as an unsupported count. This is mitigated by
+the prompt forbidding numerals other than evidence counts, and by the template
+fallback, but it is a false-positive source and should be reported as one
+rather than discovered by an examiner.
+
+The honest framing: the validator is tuned to prefer false positives over false
+negatives. A spurious template is a minor cost; a fabricated purchase count
+shown to a customer is the failure this subsystem exists to prevent.
