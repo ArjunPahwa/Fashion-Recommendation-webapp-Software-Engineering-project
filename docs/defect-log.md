@@ -20,6 +20,7 @@ that surfaced at runtime.
 | 5 | 2026-12-04 | 1 | `AuthenticationFlowTest` | Test failure | Context failed to load: `Failed to determine a suitable driver class`. The test declared no Testcontainers container and no datasource, while the three pre-existing test classes each declared their own | major | Introduced `AbstractIntegrationTest` holding one container and one set of annotations; all integration tests extend it | Incomplete context when generating the test: the existing test classes were not inspected first, so their per-class container pattern was neither followed nor replaced |
 | 6 | 2026-12-04 | 1 | test suite | Review during defect 5 | Three test classes each started their own PostgreSQL container, and one used `RANDOM_PORT` while others used the default web environment, producing three application contexts and three containers for one suite | minor | Same fix as defect 5; all classes now share one cached context | Duplication that accumulated because each test class was written in isolation |
 | 7 | 2026-12-04 | 1 | `AbstractIntegrationTest` | Test failure | The shared container used `@Testcontainers` + `@Container`, which is a per-class lifecycle: a new container started for each test class while Spring reused its cached application context, so the datasource kept pointing at the first container's port after it had been stopped. Later classes failed with `Connection to localhost:32789 refused` after 30-second Hikari timeouts | major | Replaced with the singleton-container pattern: a static field started in a static initialiser, no lifecycle annotations, cleaned up by Ryuk at JVM exit. Verified: 28 tests pass, one container, suite time 4m44s to 8.8s | Fix for defects 5 and 6 was introduced without accounting for the interaction between two independent lifecycles — JUnit's per-class container and Spring's cross-class context cache |
+| 8 | 2026-12-07 | 3 | `ConditionField` | Review while building validation | The field registry held 14 fields where `docs/design/policy-engine.md` section 3.2 specifies 16: `context.season` and `context.request_type` were absent, so the specification's own worked example — boost dresses in summer — could not be expressed at all. No test caught it because no test used those fields | major | Both fields added and resolved from `EvaluationContext.Request`; `ContextFieldTest` now asserts the registry size against the specification and exercises the worked example in and out of season | Implementation diverged from a written specification and nothing compared the two. The exhaustive switch protects against *adding* a field without resolving it, but nothing protected against *omitting* one |
 
 ## Column notes
 
@@ -63,6 +64,16 @@ cache are each individually correct, and only their interaction is wrong. A
 fix that passes the test that motivated it is not evidence that it is right —
 7 only appeared when the whole suite ran, because the single class under test
 had nothing to share a stale context with.
+
+Defect 8 adds a fourth kind: **silent divergence from a written
+specification.** The type system catches a field added without resolution, but
+nothing caught a field specified and never added. The mitigation adopted is a
+test that asserts the registry's size against the number the specification
+states, so the two cannot drift apart unnoticed again. It is also the one
+defect so far that could not be fixed test-first: a test naming
+`ConditionField.CONTEXT_SEASON` does not compile until the constant exists, so
+the production change had to come first. That is a real limit of test-first on
+type-level changes, not a lapse in discipline.
 
 Entry 3 is kept in the table although it was withdrawn. An assumption that
 proved unnecessarily cautious is as much a finding about AI-assisted

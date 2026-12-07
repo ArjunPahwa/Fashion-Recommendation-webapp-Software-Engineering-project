@@ -92,12 +92,21 @@ final class ConditionEvaluator {
 
         Candidate.Product product = candidate.product();
         EvaluationContext.User user = context == null ? null : context.user();
+        EvaluationContext.Request request = context == null ? null : context.request();
 
         return switch (field) {
             case USER_INTERACTION_COUNT -> user == null ? null : user.interactionCount();
             case USER_DAYS_SINCE_LAST_PURCHASE -> user == null ? null : user.daysSinceLastPurchase();
             case USER_TOP_PRODUCT_GROUP -> user == null ? null : user.topProductGroup();
             case USER_IS_NEW -> user == null ? null : user.isNew();
+
+            // Enums are compared by name so a policy's JSON carries a string
+            // rather than an ordinal, which would break the moment the enum
+            // gained a constant.
+            case CONTEXT_SEASON -> request == null || request.season() == null
+                    ? null : request.season().name();
+            case CONTEXT_REQUEST_TYPE -> request == null || request.requestType() == null
+                    ? null : request.requestType().name();
 
             case PRODUCT_TYPE -> product == null ? null : product.productType();
             case PRODUCT_GROUP -> product == null ? null : product.productGroup();

@@ -14,6 +14,9 @@ public enum ConditionField {
     USER_TOP_PRODUCT_GROUP("user.top_product_group", FieldType.STRING),
     USER_IS_NEW("user.is_new", FieldType.BOOLEAN),
 
+    CONTEXT_SEASON("context.season", FieldType.STRING),
+    CONTEXT_REQUEST_TYPE("context.request_type", FieldType.STRING),
+
     PRODUCT_TYPE("product.product_type", FieldType.STRING),
     PRODUCT_GROUP("product.product_group", FieldType.STRING),
     PRODUCT_COLOUR_GROUP("product.colour_group", FieldType.STRING),
