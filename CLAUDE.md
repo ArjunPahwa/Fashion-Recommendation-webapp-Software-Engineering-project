@@ -179,6 +179,62 @@ If something here looks necessary, raise it as a scope decision — do not add i
 - Do not write code that violates section 1 or section 3, even if asked to in
   passing — point out the conflict instead.
 - Never commit secrets, dataset files, model weights, or generated artifacts.
+- Never commit to `main`. Every increment is done on its own branch and merged
+  by pull request — see section 9a.
+
+## 9a. Git workflow (hard rule)
+
+**`main` is never committed to directly.** It changes only by merging a pull
+request. This is not ceremony: the pull request is where the review happens,
+and the review is the documented substitute for pair programming, which this
+project does not adopt (`docs/process/xp-practices.md` section 4).
+
+### One branch per increment
+
+Before the first commit of an increment, create its branch:
+
+```
+git switch -c increment/NN-short-name
+```
+
+For example `increment/03-policy-engine`, `increment/04-orchestrator`. The
+number matches the increment log in `docs/ai-log/increment-NN.md`.
+
+If work has already begun on `main` by mistake, move it before pushing:
+
+```
+git branch increment/NN-short-name      # keep the commits
+git reset --hard <last commit that belongs on main>
+```
+
+### Commits on the branch
+
+- Test-first means two commits per story, in this order: the failing test,
+  then the implementation. Both on the branch. That ordering is the evidence
+  the process claim rests on, so it must not be squashed away.
+- Commit at the end of every working session, however small.
+- Never amend or force-push a commit that is already on the remote.
+
+### Closing an increment
+
+1. Run the full suite, not only the tests for the change just made.
+2. Run the `reviewer` agent on the branch diff against `main`
+   (`git diff main...HEAD`) and record its findings in the increment log.
+3. Record any defects found in `docs/defect-log.md`.
+4. Write `docs/ai-log/increment-NN.md` while the detail is fresh.
+5. Push the branch and open the pull request:
+
+```
+git push -u origin increment/NN-short-name
+gh pr create --base main --head increment/NN-short-name \
+  --title "Increment NN: <theme>" \
+  --body "See docs/ai-log/increment-NN.md"
+```
+
+6. Tag after the merge: `git tag -a iteration-NN -m "<theme>"`.
+
+The pull request body points at the increment log rather than repeating it, so
+there is one description of the increment and not two that can disagree.
 
 ## 10. Settled decisions
 
