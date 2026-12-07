@@ -36,7 +36,8 @@ backlogs and burndown charts.
 
 | Practice | How it is applied | Evidence produced |
 |---|---|---|
-| Test-first development | No production code without a failing test first. The test tables in `docs/design/*.md` are the specification those tests implement | Commit order; test files |
+| Comprehensive automated testing | Every story carries tests that run in CI. 28 tests after increment 2, suite time 8.8 s | Test files; CI history |
+| Test-first development | **Adopted from increment 3.** No production code without a failing test first; the test tables in `docs/design/*.md` are the specification those tests implement. Increments 1 and 2 were test-after — see §4a | Failing-test commits from increment 3 onward |
 | Incremental planning | A prioritised product backlog; only the next iteration planned in detail; re-prioritised at each iteration boundary | `product-backlog.md`; per-iteration logs |
 | Small releases | One tagged increment per iteration, each delivering working tested software | Git tags |
 | Continuous integration | GitHub Actions on every push; a red build is fixed before new work | CI run history |
@@ -72,6 +73,39 @@ high-priority because the proposal commits to it, not because it is
 interesting to build.
 
 ---
+
+## 4a. Test-first development: adopted late, and why that is recorded
+
+Test-first development is listed above as adopted **from increment 3 onward**.
+In increments 1 and 2 it was not followed: the schema, the JWT layer and the
+authentication service were written first and their tests written afterwards,
+and both landed in the same commit. There is therefore no failing-test commit
+for those two increments, and the practice cannot be claimed for them.
+
+This is recorded rather than quietly asserted because the practice's evidence
+is the commit order, which anyone can inspect. A claim the repository
+contradicts would undermine the rest of this document.
+
+It also had a measurable consequence. Defects 5 and 6 in
+`../defect-log.md` were both caused by writing a test to match code that
+already existed rather than against the written specification: the new test
+followed neither the container convention already present in the codebase nor
+replaced it, and nothing ran until every file existed. Writing the test first
+would have surfaced the missing datasource immediately, on an empty
+implementation.
+
+From increment 3 the loop is: take a row from the specification's test table,
+write the test, run it, see it fail, commit the failing test, implement, run,
+commit. The policy engine is the right place to start doing this properly —
+it is plain Java with no framework involvement, and `../design/policy-engine.md`
+already specifies 27 test cases, so the tests are derived from the
+specification rather than from the implementation.
+
+What stays true for increments 1 and 2: the tests exist, they are
+specification-derived in content, they run in CI, and the schema constraints
+were independently probed against a real PostgreSQL instance before the test
+was written. That is comprehensive automated testing, which is a genuine XP
+testing feature. It is not test-first, and the two are not interchangeable.
 
 ## 4. Practices NOT adopted
 
@@ -127,7 +161,8 @@ The deviation is bounded, not total:
 
 - the specifications define behaviour and invariants, not implementation
 - each specification's test table is the set of failing tests to write first,
-  so test-first discipline is preserved within each iteration
+  so from increment 3 the failing test for each story is already written down
+  before implementation begins (see §4a for increments 1 and 2)
 - specifications are revised when implementation reveals them to be wrong, and
   those revisions are recorded as evidence of iteration rather than hidden
 - no code was written before its iteration
@@ -141,7 +176,10 @@ orthodox XP would be false.
 
 ## 6. Iteration mechanics
 
-- **Length**: one week.
+- **Length**: increments of one to three days rather than the one to two
+  weeks XP suggests. The compression is a consequence of the one-week code
+  deadline, not a disagreement with the practice; the ordering and the
+  artifacts per increment are unchanged.
 - **Planning**: at each iteration start, re-prioritise the backlog, select
   stories up to the available velocity, break them into tasks.
 - **Estimation**: ideal days, half-day granularity. The first iteration's
