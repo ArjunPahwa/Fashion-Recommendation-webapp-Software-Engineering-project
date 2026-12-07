@@ -94,6 +94,56 @@ replaced it, and nothing ran until every file existed. Writing the test first
 would have surfaced the missing datasource immediately, on an empty
 implementation.
 
+### Why the ordering is the practice, and not ceremony
+
+Four reasons, each evidenced by something that happened in this project rather
+than quoted from a textbook.
+
+**A test written after the code tests the code, not the specification.**
+Defects 5 and 6 in `../defect-log.md` are exactly this failure. The
+authentication tests were written once the authentication layer existed, so
+they were written to match what had been built: they followed neither the
+Testcontainers convention already present in the codebase nor replaced it, and
+nothing ran until every file compiled. Written first, the missing datasource
+would have surfaced against an empty implementation in seconds.
+
+**A test that has never failed might be asserting nothing.** Of the 34
+validation tests, four assert that a policy *is* valid —
+`wellFormedPolicyIsValid`, `boostOfExactlyOneIsAccepted`,
+`existsWithoutValueIsAccepted`, `inWithValidListIsAccepted`. Had the validator
+been written first with a defect that returned "valid" for every input, all
+four would have passed, and they would have given false confidence in a
+validator that validated nothing. Watching them fail against
+`UnsupportedOperationException` proves they are genuinely wired to the code
+under test. Seeing a test fail is the only way to know it can.
+
+**It forces the interface to be designed from the caller's side.** Writing the
+validation tests before the validator is what produced `ValidationResult` with
+stable violation codes rather than human-readable messages, a `path` on every
+violation, and the rule that all violations are reported rather than the first.
+Implementation-first would very likely have thrown an exception on the first
+problem — quicker to write, worse to use, and the administration screen would
+have been reduced to fixing one error per submission.
+
+**The commit pair is the evidence.** The claim in the table above rests on
+there being, for each story, a commit containing a failing test followed by a
+commit containing the implementation. That ordering is inspectable by anyone
+with the repository. It is also why increment branches must not be
+squash-merged (`../../CLAUDE.md` section 9a): squashing would collapse the pair
+and destroy the evidence.
+
+### Where the practice does not reach
+
+Defect 8 could not be fixed test-first. The field registry was missing two
+fields that the specification requires, and a test naming
+`ConditionField.CONTEXT_SEASON` does not compile until that constant exists —
+so the production change had to come first, and the test could only be a
+regression test afterwards.
+
+This is a limit of the practice on type-level changes rather than a lapse in
+discipline, and it is recorded as such in the defect log. Test-first works on
+behaviour; it cannot test a name into existence.
+
 From increment 3 the loop is: take a row from the specification's test table,
 write the test, run it, see it fail, commit the failing test, implement, run,
 commit. The policy engine is the right place to start doing this properly —
