@@ -102,7 +102,15 @@ def write_catalogue(articles_path, article_ids, popularity, embedding_ids,
         lambda article_id: popularity.get(article_id, 0))
     frame = frame.rename(columns={"article_id": "id"})
     frame = frame.sort_values("id", kind="stable")
-    frame.to_csv(out_dir / "products.csv", index=False)
+
+    # JSON Lines rather than CSV, for one reason: detail_description is free
+    # text containing commas, quotation marks and newlines. CSV would need a
+    # correct RFC 4180 reader on the Java side, with its own tests, to read one
+    # file; JSON escapes all three and the application already has a JSON
+    # parser. The other fixtures stay CSV because their fields are ids, dates
+    # and small enumerations that cannot contain a separator.
+    frame.to_json(out_dir / "products.jsonl", orient="records", lines=True,
+                  force_ascii=False)
 
     # Reorder the vectors to match products.csv row for row.
     position = {article_id: index for index, article_id in enumerate(embedding_ids)}
