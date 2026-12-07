@@ -2,6 +2,9 @@ package com.example.softwareproject.common;
 
 import com.example.softwareproject.customer.DuplicateEmailException;
 import com.example.softwareproject.customer.InvalidCredentialsException;
+import com.example.softwareproject.policy.DuplicatePolicyException;
+import com.example.softwareproject.policy.PolicyNotFoundException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -30,6 +33,29 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> invalidCredentials(InvalidCredentialsException exception) {
         return error(HttpStatus.UNAUTHORIZED, "invalid_credentials",
                 exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(DuplicatePolicyException.class)
+    ResponseEntity<ApiError> duplicatePolicy(DuplicatePolicyException exception) {
+        return error(HttpStatus.CONFLICT, "duplicate_policy", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(PolicyNotFoundException.class)
+    ResponseEntity<ApiError> policyNotFound(PolicyNotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "policy_not_found", exception.getMessage(), Map.of());
+    }
+
+    /**
+     * 409 for an edit made against a version that is no longer current.
+     *
+     * Handled here rather than in the policy package because it is a property
+     * of any versioned entity, not of policies. The message names both
+     * versions: the administrator needs to know what they were editing and
+     * what it has become, or they cannot decide whether to reapply the edit.
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ResponseEntity<ApiError> versionConflict(OptimisticLockingFailureException exception) {
+        return error(HttpStatus.CONFLICT, "version_conflict", exception.getMessage(), Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Build the small import fixtures from the raw H&M dataset.
+
+The raw dataset is 3.5 GB of transactions over 1.37 million customers and
+105,542 articles. None of that belongs in PostgreSQL: the application needs
+popularity counts for the 4,982 articles that have visual embeddings, and the
+purchase history of a few thousand customers. This script streams the raw
+files once and writes those small artifacts.
+
+Nothing it reads or writes is ever committed. The H&M dataset is licensed for
+non-commercial, academic use and must not be redistributed (CLAUDE.md
+section 6); data/ is gitignored, and this script is the reproduction recipe
+that takes its place in the repository.
+
+Usage:
+    python3 scripts/build_fixtures.py [RAW_DIR] [OUT_DIR]
+
+Defaults:
+    RAW_DIR  ~/Desktop/Course/HnM/data/raw
+    OUT_DIR  <repository>/data/artifacts
+"""
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+# Customers are selected from those with a usable but not extreme history.
+# Fewer than MIN purchases gives a profile too thin to mean anything; more than
+# MAX selects the heaviest buyers in the dataset, who are not representative.
+# Selection is then by customer_id ascending, so it is fully deterministic and
+# involves no random seed to record.
+MIN_PURCHASES = 5
+MAX_PURCHASES = 100
+CUSTOMER_COUNT = 2000
+
+CHUNK_ROWS = 2_000_000
+
+TRANSACTION_COLUMNS = ["t_dat", "customer_id", "article_id"]
+CUSTOMER_COLUMNS = ["customer_id", "age", "club_member_status"]
+ARTICLE_COLUMNS = ["article_id", "prod_name", "product_type_name",
+                   "product_group_name", "colour_group_name", "department_name",
+                   "detail_desc"]
+
+EMBEDDING_DIMENSIONS = 768
+
+
+def fail(message: str) -> None:
+    print(f"ERROR: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def check_columns(path: Path, required: list[str]) -> None:
+    """Read only the header and confirm the columns this script relies on.
+
+    Worth the extra read: a renamed column would otherwise surface as an empty
+    result much later, and the raw files are not under our control.
+    """
+    header = pd.read_csv(path, nrows=0)
+    missing = [column for column in required if column not in header.columns]
+    if missing:
+        fail(f"{path.name} is missing {missing}; it has {list(header.columns)}")
+
+
+def write_catalogue(articles_path, article_ids, popularity, embedding_ids,
+                    embedding_vectors, out_dir) -> None:
+    """Write the catalogue the application imports, and its vectors.
+
+    Two files that must agree: products.csv sorted by id, and
+    product_vectors.bin holding one 768-float row per product in exactly that
+    order. Keeping the order implicit rather than repeating the ids in the
+    binary means there is one thing to get right instead of two, and the
+    application verifies it: file size must be rows x 768 x 4 bytes.
+
+    The vectors are written as little-endian float32 because that is what a
+    Java ByteBuffer reads directly. The .npz the research pipeline produced is
+    a zip of numpy files, which Java has no reason to be able to open.
+    """
+    if embedding_vectors.shape[1] != EMBEDDING_DIMENSIONS:
+        fail(f"embeddings are {embedding_vectors.shape[1]}-dimensional, "
+             f"but the schema requires {EMBEDDING_DIMENSIONS}")
+
+    frame = pd.read_csv(articles_path, usecols=ARTICLE_COLUMNS,
+                        dtype=str, keep_default_na=False)
+    frame = frame[frame["article_id"].isin(article_ids)]
+    if len(frame) != len(article_ids):
+        fail(f"articles.csv holds {len(frame)} of the {len(article_ids)} "
+             "articles that have embeddings")
+
+    frame = frame.rename(columns={
+        "prod_name": "name",
+        "product_type_name": "product_type",
+        "product_group_name": "product_group",
+        "colour_group_name": "colour_group",
+        "department_name": "department",
+        "detail_desc": "detail_description",
+    })
+    frame["purchase_count"] = frame["article_id"].map(
+        lambda article_id: popularity.get(article_id, 0))
+    frame = frame.rename(columns={"article_id": "id"})
+    frame = frame.sort_values("id", kind="stable")
+    frame.to_csv(out_dir / "products.csv", index=False)
+
+    # Reorder the vectors to match products.csv row for row.
+    position = {article_id: index for index, article_id in enumerate(embedding_ids)}
+    order = [position[article_id] for article_id in frame["id"]]
+    ordered = np.ascontiguousarray(embedding_vectors[order], dtype="<f4")
+
+    vectors_path = out_dir / "product_vectors.bin"
+    ordered.tofile(vectors_path)
+
+    expected = len(frame) * EMBEDDING_DIMENSIONS * 4
+    actual = vectors_path.stat().st_size
+    if actual != expected:
+        fail(f"{vectors_path.name} is {actual} bytes, expected {expected}")
+
+    norms = np.linalg.norm(ordered, axis=1)
+    print(f"catalogue written: {len(frame):,} products, "
+          f"vector norms {norms.min():.4f}-{norms.max():.4f}")
+
+
+def main() -> None:
+    raw_dir = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 \
+        else Path.home() / "Desktop/Course/HnM/data/raw"
+    out_dir = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 \
+        else Path(__file__).resolve().parent.parent / "data/artifacts"
+
+    transactions = raw_dir / "transactions_train.csv"
+    customers = raw_dir / "customers.csv"
+    articles = raw_dir / "articles.csv"
+    embeddings = out_dir / "vit_b16_embeddings.npz"
+
+    for path in (transactions, customers, articles, embeddings):
+        if not path.exists():
+            fail(f"{path} not found")
+
+    check_columns(transactions, TRANSACTION_COLUMNS)
+    check_columns(customers, CUSTOMER_COLUMNS)
+    check_columns(articles, ARTICLE_COLUMNS)
+
+    # The ids in the embedding artifact decide the catalogue. Every id is a
+    # zero-padded 10-character string: read as an integer, '0108775015' becomes
+    # 108775015 and nothing matches. dtype=str everywhere below is not
+    # defensive habit, it is the difference between working and silently empty.
+    embedding_file = np.load(embeddings, allow_pickle=False)
+    embedding_ids = embedding_file["article_ids"].tolist()
+    embedding_vectors = embedding_file["embeddings"]
+    article_ids = set(embedding_ids)
+    print(f"catalogue: {len(article_ids):,} articles with embeddings")
+
+    # ---- pass 1: popularity, and how much history each customer has ---------
+
+    popularity: Counter[str] = Counter()
+    per_customer: Counter[str] = Counter()
+    rows_read = 0
+
+    print(f"pass 1 of 2 over {transactions.name} ({transactions.stat().st_size / 1e9:.1f} GB)")
+    for chunk in pd.read_csv(transactions, usecols=TRANSACTION_COLUMNS,
+                             dtype=str, chunksize=CHUNK_ROWS):
+        rows_read += len(chunk)
+        kept = chunk[chunk["article_id"].isin(article_ids)]
+        popularity.update(kept["article_id"])
+        per_customer.update(kept["customer_id"])
+        print(f"  {rows_read:,} rows read, {sum(popularity.values()):,} in catalogue",
+              end="\r", flush=True)
+    print()
+
+    if not popularity:
+        fail("no transaction referenced an article with an embedding; "
+             "check that article_id was read as text in both files")
+
+    selected = sorted(
+        customer for customer, count in per_customer.items()
+        if MIN_PURCHASES <= count <= MAX_PURCHASES
+    )[:CUSTOMER_COUNT]
+
+    if len(selected) < CUSTOMER_COUNT:
+        print(f"  note: only {len(selected):,} customers met the history window")
+    selected_set = set(selected)
+    print(f"selected {len(selected):,} customers "
+          f"with {MIN_PURCHASES}-{MAX_PURCHASES} purchases in the catalogue")
+
+    # ---- pass 2: the purchase history of those customers only --------------
+
+    print("pass 2 of 2")
+    kept_chunks = []
+    rows_read = 0
+    for chunk in pd.read_csv(transactions, usecols=TRANSACTION_COLUMNS,
+                             dtype=str, chunksize=CHUNK_ROWS):
+        rows_read += len(chunk)
+        kept_chunks.append(chunk[
+            chunk["customer_id"].isin(selected_set)
+            & chunk["article_id"].isin(article_ids)])
+        print(f"  {rows_read:,} rows read", end="\r", flush=True)
+    print()
+
+    interactions = pd.concat(kept_chunks, ignore_index=True)
+    # Sorted so the file is byte-identical between runs, which makes a
+    # re-import reproducible and a diff meaningful.
+    interactions = interactions.sort_values(
+        ["customer_id", "t_dat", "article_id"], kind="stable")
+
+    # ---- the selected customers' own attributes ----------------------------
+
+    customer_rows = []
+    for chunk in pd.read_csv(customers, usecols=CUSTOMER_COLUMNS,
+                             dtype=str, chunksize=500_000):
+        customer_rows.append(chunk[chunk["customer_id"].isin(selected_set)])
+    customer_subset = pd.concat(customer_rows, ignore_index=True) \
+        .sort_values("customer_id", kind="stable")
+
+    # ---- write ------------------------------------------------------------
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    popularity_frame = pd.DataFrame(
+        sorted(popularity.items()), columns=["article_id", "purchase_count"])
+    popularity_frame.to_csv(out_dir / "popularity.csv", index=False)
+
+    write_catalogue(articles, article_ids, popularity, embedding_ids,
+                    embedding_vectors, out_dir)
+    interactions.to_csv(out_dir / "interactions.csv", index=False)
+    customer_subset.to_csv(out_dir / "customers_subset.csv", index=False)
+
+    summary = {
+        "catalogue_articles": len(article_ids),
+        "articles_with_any_purchase": len(popularity),
+        "articles_with_no_purchase": len(article_ids) - len(popularity),
+        "total_purchases_in_catalogue": int(sum(popularity.values())),
+        "embedding_dimensions": EMBEDDING_DIMENSIONS,
+        "customers_selected": len(selected),
+        "interactions_written": int(len(interactions)),
+        "interactions_per_customer_mean":
+            round(len(interactions) / max(len(selected), 1), 2),
+        "customer_history_window": [MIN_PURCHASES, MAX_PURCHASES],
+        "selection_rule": "customer_id ascending among those in the window; no randomness",
+    }
+    (out_dir / "fixtures_summary.json").write_text(json.dumps(summary, indent=2))
+
+    print()
+    for key, value in summary.items():
+        print(f"  {key}: {value}")
+    print(f"\nwritten to {out_dir}")
+
+
+if __name__ == "__main__":
+    main()

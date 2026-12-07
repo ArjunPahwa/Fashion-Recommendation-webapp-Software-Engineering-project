@@ -55,6 +55,16 @@ Rules:
 - `policy`, `ranking`, and `orchestration` contain **no Spring annotations on
   the core logic classes** — they are plain Java, constructed with their
   dependencies, so they are unit-testable without a Spring context.
+  - Clarified in increment 3, because the original wording left "core logic"
+    to interpretation. The rule binds the classes that decide anything: in
+    `policy` those are `CandidatePolicyEvaluator`, `ConditionEvaluator`,
+    `PolicyValidator` and `PolicyDefinitionCodec`, every one of which its
+    tests construct with `new` and no application context. It does not bind
+    the adapters that connect them to the outside — `PolicyEntity`,
+    `PolicyStore`, `PolicyAdminController` — which are annotated and belong in
+    the same package because they have no meaning apart from it. The test for
+    whether the rule is being honoured is whether the deciding classes can be
+    tested without Spring, not whether the package imports it.
 - No cross-package access to another package's internals. Talk through its
   public service interface.
 - `mlclient` contains DTOs and HTTP calls only — never business rules.

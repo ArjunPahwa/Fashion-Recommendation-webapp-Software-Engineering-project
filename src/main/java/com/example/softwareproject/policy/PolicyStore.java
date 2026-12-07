@@ -2,6 +2,8 @@ package com.example.softwareproject.policy;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,15 +24,19 @@ import java.util.List;
  * applied, and never allowed to fail the whole load. One bad row would
  * otherwise take down every recommendation.
  *
- * Known gap, recorded rather than hidden: the optimistic locking on
- * PolicyEntity protects the entity edit path, which is what
- * PolicyPersistenceIntegrationTest exercises, but `save` below re-reads the
- * row before writing, so two concurrent calls to `save` would not collide —
- * the later one wins silently. Closing that needs the caller to supply the
- * version it edited, which belongs with the administration API (S-24) where
- * there is a request to carry it. No untested code has been added here for it.
+ * Two write paths, on purpose. `save` is an unconditional upsert used by
+ * seeding and by tests; `create` and `update` are the administration API's
+ * paths and are the only ones that enforce identity and version. `update`
+ * requires the version the administrator was editing, which closes the gap
+ * `save` has: `save` re-reads the row before writing, so two concurrent calls
+ * to it cannot collide and the later one wins silently.
  *
- * Part of stories S-21 and S-25.
+ * The version is checked explicitly as well as by @Version on the entity. The
+ * explicit check gives a definite 409 rather than depending on the subtleties
+ * of a detached-entity merge; @Version remains the real guard, because the
+ * read and the write are not one atomic step.
+ *
+ * Part of stories S-21, S-24 and S-25.
  */
 @Service
 public class PolicyStore {
@@ -125,6 +131,157 @@ public class PolicyStore {
         log.error("Skipping policy {}: it {}. Violations: {}", policyId, reason,
                 violations.stream().map(PolicyViolation::code).toList());
         skipped.add(new SkippedPolicy(policyId, violations));
+    }
+
+    // ------------------------------------------- the administration API's paths
+
+    /**
+     * Stores a policy that does not exist yet.
+     *
+     * The definition is validated before the id is checked: if both are wrong,
+     * the definition's violations are the more actionable answer.
+     */
+    @Transactional
+    public SaveOutcome create(PolicyCommand command) {
+        Checked checked = check(command);
+        if (!checked.ok()) {
+            return new SaveOutcome(checked.violations(), null);
+        }
+        if (repository.existsById(command.id())) {
+            throw new DuplicatePolicyException(command.id());
+        }
+
+        PolicyEntity entity = new PolicyEntity(
+                command.id(), command.name(), command.scope(), command.type(),
+                command.priority(), command.enabled(), codec.write(checked.definition()));
+        repository.saveAndFlush(entity);
+
+        return new SaveOutcome(List.of(), describe(entity, List.of()));
+    }
+
+    /**
+     * Applies an edit to an existing policy.
+     *
+     * @throws PolicyNotFoundException          if there is no such policy
+     * @throws OptimisticLockingFailureException if it changed since
+     *                                           {@code expectedVersion}
+     */
+    @Transactional
+    public SaveOutcome update(PolicyCommand command, int expectedVersion) {
+        PolicyEntity entity = repository.findById(command.id())
+                .orElseThrow(() -> new PolicyNotFoundException(command.id()));
+
+        if (entity.getVersion() != expectedVersion) {
+            throw new OptimisticLockingFailureException(
+                    "Policy " + command.id() + " is at version " + entity.getVersion()
+                            + "; the edit was made against version " + expectedVersion);
+        }
+
+        Checked checked = check(command);
+        if (!checked.ok()) {
+            return new SaveOutcome(checked.violations(), null);
+        }
+
+        entity.setName(command.name());
+        entity.setPriority(command.priority());
+        entity.setEnabled(command.enabled());
+        entity.setDefinition(codec.write(checked.definition()));
+        repository.saveAndFlush(entity);
+
+        return new SaveOutcome(List.of(), describe(entity, List.of()));
+    }
+
+    /**
+     * Every stored policy, enabled or not, usable or not, ordered by id.
+     *
+     * A policy that cannot be used is listed with its violations rather than
+     * dropped: an administrator has to be able to see a broken policy in order
+     * to fix it.
+     */
+    @Transactional(readOnly = true)
+    public List<StoredPolicy> listAll() {
+        return repository.findAll(Sort.by("id")).stream()
+                .map(entity -> describe(entity, violationsOf(entity)))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public StoredPolicy findOne(String policyId) {
+        PolicyEntity entity = repository.findById(policyId)
+                .orElseThrow(() -> new PolicyNotFoundException(policyId));
+        return describe(entity, violationsOf(entity));
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /**
+     * Runs both validation stages over a submitted command, once.
+     *
+     * The parsed definition is handed back so the caller can write it with the
+     * codec rather than storing the structure as it arrived. That round trip
+     * is what makes the stored JSON canonical — wire names, fixed key order,
+     * nulls omitted — whatever spacing or key order the administrator sent.
+     */
+    private Checked check(PolicyCommand command) {
+        PolicyDefinitionCodec.ParseResult parsed = codec.readParsed(command.definition());
+        if (!parsed.ok() || parsed.definition() == null) {
+            return new Checked(null, parsed.violations());
+        }
+
+        ValidationResult validated = validator.validate(new Policy(
+                command.id(), command.name(), command.scope(), command.type(),
+                command.priority(), command.enabled(),
+                parsed.definition().when(), parsed.definition().then()));
+
+        return new Checked(parsed.definition(), validated.violations());
+    }
+
+    private record Checked(PolicyDefinition definition, List<PolicyViolation> violations) {
+
+        boolean ok() {
+            return violations.isEmpty() && definition != null;
+        }
+    }
+
+    private List<PolicyViolation> violationsOf(PolicyEntity entity) {
+        PolicyDefinitionCodec.ParseResult parsed = codec.read(entity.getDefinition());
+        if (!parsed.ok() || parsed.definition() == null) {
+            return parsed.violations();
+        }
+        return validator.validate(new Policy(
+                entity.getId(), entity.getName(), entity.getScope(), entity.getType(),
+                entity.getPriority(), entity.isEnabled(),
+                parsed.definition().when(), parsed.definition().then())).violations();
+    }
+
+    private static StoredPolicy describe(PolicyEntity entity, List<PolicyViolation> violations) {
+        return new StoredPolicy(
+                entity.getId(), entity.getName(), entity.getScope(), entity.getType(),
+                entity.getPriority(), entity.isEnabled(), entity.getVersion(), violations);
+    }
+
+    /** A policy as an administrator submits it; the definition is not yet parsed. */
+    public record PolicyCommand(
+            String id, String name, Policy.Scope scope, Policy.Type type,
+            int priority, boolean enabled, Object definition) {
+    }
+
+    /** Either the stored policy, or the reasons it was refused. Never both. */
+    public record SaveOutcome(List<PolicyViolation> violations, StoredPolicy stored) {
+
+        public boolean ok() {
+            return violations.isEmpty();
+        }
+    }
+
+    /** A stored policy, with the reasons it cannot be used if there are any. */
+    public record StoredPolicy(
+            String id, String name, Policy.Scope scope, Policy.Type type,
+            int priority, boolean enabled, int version, List<PolicyViolation> violations) {
+
+        public boolean usable() {
+            return violations.isEmpty();
+        }
     }
 
     /** The outcome of a load: what is usable, and what was set aside. */

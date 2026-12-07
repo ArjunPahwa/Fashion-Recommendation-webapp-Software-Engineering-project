@@ -20,6 +20,13 @@ public record PolicyResponse(
         boolean usable,
         List<ViolationResponse> violations) {
 
+    static PolicyResponse from(PolicyStore.StoredPolicy stored) {
+        return new PolicyResponse(
+                stored.id(), stored.name(), stored.scope(), stored.type(),
+                stored.priority(), stored.enabled(), stored.version(), stored.usable(),
+                stored.violations().stream().map(ViolationResponse::from).toList());
+    }
+
     /** A violation in the shape the API returns it. */
     public record ViolationResponse(String path, String code, String message) {
 

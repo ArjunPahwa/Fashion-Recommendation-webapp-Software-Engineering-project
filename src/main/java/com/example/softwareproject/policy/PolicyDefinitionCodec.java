@@ -156,8 +156,6 @@ public class PolicyDefinitionCodec {
     // ------------------------------------------------------------------- read
 
     public ParseResult read(String json) {
-        List<PolicyViolation> violations = new ArrayList<>();
-
         Object root;
         try {
             if (json == null || json.isBlank()) {
@@ -171,6 +169,22 @@ public class PolicyDefinitionCodec {
             // stays confined to parse(..).
             return malformed("the definition is not valid JSON: " + e.getMessage());
         }
+        return readParsed(root);
+    }
+
+    /**
+     * Validates a definition that has already been parsed into plain Map, List
+     * and scalar values.
+     *
+     * This is the entry point the administration API uses. A submitted
+     * definition arrives as a Map from the request mapper, and handing that
+     * Map straight here keeps every key the administrator sent — a misspelled
+     * one included, so the unknown-key rule below can refuse it. Serialising
+     * it back to text first and re-parsing would be work that can only lose
+     * information.
+     */
+    public ParseResult readParsed(Object root) {
+        List<PolicyViolation> violations = new ArrayList<>();
 
         if (!(root instanceof Map<?, ?> object)) {
             return malformed("the definition must be a JSON object");

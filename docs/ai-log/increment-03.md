@@ -190,6 +190,110 @@ merely skipping a nice-to-have.
 
 ---
 
+## 4a. Persistence, and the administration API
+
+### Why a codec rather than annotation-driven mapping
+
+The definition column is `jsonb`, and the obvious route is to annotate
+`PolicyDefinition` and let the mapper handle it. Two reasons that is the wrong
+shape here.
+
+A mapper can only return a value or throw. `policy-engine.md` section 3
+requires that a policy whose definition cannot be read is **skipped with an
+error recorded** — never fatal, never partially applied. A throw inside the
+mapping layer would fail the entire load, so one hand-edited row would take
+down every recommendation. `PolicyDefinitionCodec.read` therefore reports every
+problem as a `PolicyViolation` and never throws, and `PolicyEntity` holds the
+definition as text so the decision about what to do with a bad one is made
+where it can be made.
+
+And nesting can only be refused at this layer at all. `ConditionGroup` holds a
+flat `List<Condition>`, so a nested group is unrepresentable in Java; the
+specification's "nested condition group is rejected" row has no other home.
+
+### Two stages, one owner per rule
+
+| Stage | Class | Question | Example rejection |
+|---|---|---|---|
+| Structural | `PolicyDefinitionCodec` | Is this the definition language? | nested group, unknown field, unknown operator, unknown key, malformed JSON |
+| Semantic | `PolicyValidator` | Is this a legal policy? | `EXISTS` carrying a value, negative `BOOST`, action illegal for scope |
+
+Both run on write and again on load. Validating on load looks redundant until
+you ask how a definition goes bad after it was written: a hand edit, a restore
+from an older dump, or a field removed from the registry in a later release.
+
+`EXISTS` carrying a value parses cleanly and is then rejected by the validator.
+That division is deliberate — one rule, one owner — and the test
+`semanticallyIllegalStoredPolicyIsSkipped` exists to prove both stages run on
+load rather than only on write.
+
+### Decisions a reader may question
+
+**An unknown JSON key is refused, not ignored.** Mappers ignore unknown
+properties by default, so a key spelled `operator` instead of `op` would store
+a condition with no operator — a rule that silently does nothing. The same
+reasoning extends one layer out: every field on the request records is
+`@NotNull`, so a misspelled `priority` is a 400 rather than a policy stored at
+priority 0 that evaluates in the wrong order and looks correct.
+
+**The submitted definition is written back through the codec, not stored as it
+arrived.** The stored JSON is therefore canonical — wire names, fixed key
+order, nulls omitted — whatever spacing the administrator sent, so the loader
+sees exactly one shape.
+
+**A field is stored by wire name, never by Java constant name.** Renaming a
+constant cannot invalidate stored policies. A test asserts the constant name is
+absent from the written JSON.
+
+**The definition reaches the codec as a plain `Map`.** The request records type
+it as `Object`; the codec gained `readParsed(Object)` alongside `read(String)`.
+So the submitted definition arrives with every key it was sent with, nothing is
+re-serialised, and no JSON library type appears anywhere in the project's own
+code — the whole Jackson surface is a single `readValue` call.
+
+**Validation errors get their own response body.** The shared `ApiError` holds
+details as a `Map` keyed by field, and two violations can share a path — a
+condition wrong in two ways — so a map would silently drop one.
+
+**Optimistic locking is checked twice.** `PolicyUpdateRequest` carries the
+version the administrator was editing; `PolicyStore.update` compares it
+explicitly for a definite 409, and `@Version` on the entity remains the real
+guard because the read and the write are not one atomic step. The explicit
+check closes a gap that was documented in the class before the API existed:
+`save` re-reads before writing, so two concurrent calls to it cannot collide.
+
+### What the database turned out to validate for us
+
+Writing the persistence tests surfaced that a row with malformed JSON cannot be
+inserted into a `jsonb` column at all — PostgreSQL rejects it. The codec's
+`definition.malformed` path is therefore unreachable from the database and
+matters only for definitions arriving through the API. A schema decision
+removed a class of failure from application code, which is the opposite of the
+usual direction, and it is recorded in the defect log as an observation.
+
+---
+
+## 4b. Scope: what this increment did not deliver
+
+Increment 3 was committed at 4.0 ideal days with a theme of "catalogue, policy
+engine, recommendations". The policy engine, its persistence and its
+administration API are delivered and green. The catalogue, the orchestrator and
+the recommendation endpoint are not started.
+
+That is not a surprise discovered on the last day; it is the estimate having
+been wrong by roughly a factor of three against a 2-to-3-hour daily budget. The
+increment is therefore closed on what it actually delivered and the remainder
+moves to increment 4, recorded in the drift log rather than absorbed silently.
+
+One exit criterion moved for a structural reason rather than a time one.
+**Attribution rows cannot be written yet**: `policy_application.recommendation_id`
+references `recommendation (id)`, so there must be a recommendation before
+there can be an attribution for it. The engine already produces the attribution
+objects and tests assert them in memory; only their persistence waits on the
+recommendation path. The schema forced the ordering, not the schedule.
+
+---
+
 ## 8. Exit criteria
 
 | Criterion | Status |
@@ -200,7 +304,14 @@ merely skipping a nice-to-have.
 | Conditions on null attributes evaluate false without throwing | Met |
 | Invalid policies rejected with every violation reported and a path each | Met |
 | Field registry matches the specification | Met |
-| Policies persisted and administrable over the API | Not started |
-| Attribution rows written for every policy effect | Not started |
-| `reviewer` agent run on the branch diff | Not done |
+| Policies persisted and administrable over the API | Met |
+| A policy stored unreadable is skipped, not fatal, and visible to an administrator | Met |
+| An edit against a stale version is refused | Met |
+| Attribution rows written for every policy effect | Moved to increment 4 — blocked by the foreign key to `recommendation` |
+| Catalogue, orchestrator, recommendation endpoint | Moved to increment 4 — estimate was wrong by about 3x |
+| `reviewer` agent run on the branch diff | Not done — the one item blocking the pull request |
 | Pull request opened against `main` | Not done |
+
+Test count at close: 18 codec, 9 persistence, 14 administration API, plus the
+evaluation, validation and context-field suites from earlier in the increment.
+The full suite is green.
