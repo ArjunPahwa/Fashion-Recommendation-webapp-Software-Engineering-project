@@ -1,0 +1,328 @@
+package com.example.softwareproject.policy;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Reading and writing the stored JSON definition, from
+ * docs/design/policy-engine.md section 3 and the remaining schema rows of its
+ * section 9 test table.
+ *
+ * Written before the implementation exists. No Spring context and no database:
+ * the codec is plain Java.
+ *
+ * Part of story S-21.
+ */
+class PolicyDefinitionCodecTest {
+
+    private final PolicyDefinitionCodec codec = new PolicyDefinitionCodec();
+
+    // ------------------------------------------------------------- round trips
+
+    @Test
+    @DisplayName("A definition survives a write and a read unchanged")
+    void simpleDefinitionRoundTrips() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.all(new Condition(
+                        ConditionField.PRODUCT_GROUP, Condition.Operator.EQ, "Dresses")),
+                PolicyAction.boost(0.2));
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(codec.write(original));
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(original, result.definition());
+    }
+
+    @Test
+    @DisplayName("An any-group with several conditions round-trips in order")
+    void anyGroupRoundTrips() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.any(
+                        new Condition(ConditionField.PRODUCT_GROUP,
+                                Condition.Operator.EQ, "Dresses"),
+                        new Condition(ConditionField.CONTEXT_SEASON,
+                                Condition.Operator.EQ, "SUMMER")),
+                PolicyAction.exclude());
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(codec.write(original));
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(ConditionGroup.Mode.ANY, result.definition().when().mode());
+        assertEquals(2, result.definition().when().conditions().size());
+        assertEquals(ConditionField.PRODUCT_GROUP,
+                result.definition().when().conditions().get(0).field());
+    }
+
+    @Test
+    @DisplayName("Value types survive the round trip")
+    void valueTypesRoundTrip() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.all(
+                        new Condition(ConditionField.PRODUCT_AVAILABLE,
+                                Condition.Operator.EQ, true),
+                        new Condition(ConditionField.CANDIDATE_SOURCE_RANK,
+                                Condition.Operator.LTE, 10),
+                        new Condition(ConditionField.PRODUCT_COLOUR_GROUP,
+                                Condition.Operator.EXISTS, null)),
+                PolicyAction.penalize(0.35));
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(codec.write(original));
+
+        assertTrue(result.ok(), result.codes().toString());
+        List<Condition> conditions = result.definition().when().conditions();
+        assertEquals(Boolean.TRUE, conditions.get(0).value());
+        assertTrue(conditions.get(1).value() instanceof Number,
+                "a numeric value must not come back as a string");
+        assertEquals(10, ((Number) conditions.get(1).value()).intValue());
+        assertEquals(null, conditions.get(2).value());
+        assertEquals(PolicyAction.Kind.PENALIZE, result.definition().then().kind());
+        assertEquals(0.35, result.definition().then().value());
+    }
+
+    @Test
+    @DisplayName("An IN list round-trips with its element types")
+    void inListRoundTrips() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.all(new Condition(
+                        ConditionField.PRODUCT_GROUP, Condition.Operator.IN,
+                        List.of("Dresses", "Trousers"))),
+                PolicyAction.exclude());
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(codec.write(original));
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(List.of("Dresses", "Trousers"),
+                result.definition().when().conditions().get(0).value());
+    }
+
+    // ------------------------------------------------- the stored wire format
+
+    @Test
+    @DisplayName("A field is written by its wire name, not its enum constant name")
+    void fieldIsWrittenByWireName() {
+        // Stored policies must survive a rename of a Java enum constant, so
+        // the JSON carries product.product_group rather than PRODUCT_GROUP.
+        String json = codec.write(new PolicyDefinition(
+                ConditionGroup.all(new Condition(
+                        ConditionField.PRODUCT_GROUP, Condition.Operator.EQ, "Dresses")),
+                PolicyAction.exclude()));
+
+        assertTrue(json.contains("product.product_group"),
+                "expected the wire name in: " + json);
+        assertFalse(json.contains("PRODUCT_GROUP"),
+                "the enum constant name must not reach the stored JSON: " + json);
+    }
+
+    @Test
+    @DisplayName("Hand-written JSON in the documented shape is accepted")
+    void documentedShapeIsAccepted() {
+        // Exactly the example in policy-engine.md section 3. An administrator
+        // writing this by hand must get a working policy.
+        String json = """
+                {
+                  "when": {
+                    "all": [
+                      { "field": "product.product_group", "op": "EQ", "value": "Dresses" },
+                      { "field": "context.season", "op": "EQ", "value": "SUMMER" }
+                    ]
+                  },
+                  "then": { "action": "BOOST", "value": 0.20 }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(ConditionGroup.Mode.ALL, result.definition().when().mode());
+        assertEquals(PolicyAction.Kind.BOOST, result.definition().then().kind());
+        assertEquals(0.20, result.definition().then().value());
+    }
+
+    // ---------------------------------------------------------------- refusals
+
+    @Test
+    @DisplayName("A nested condition group is rejected")
+    void nestedConditionGroupIsRejected() {
+        // The Java type makes nesting unrepresentable, so this is the only
+        // layer where it can be refused at all.
+        String json = """
+                {
+                  "when": {
+                    "all": [
+                      { "any": [
+                        { "field": "product.product_group", "op": "EQ", "value": "Dresses" }
+                      ]}
+                    ]
+                  },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertFalse(result.ok());
+        assertTrue(result.hasCode("definition.nestedGroup"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("An unknown field name is rejected")
+    void unknownFieldIsRejected() {
+        String json = """
+                {
+                  "when": { "all": [
+                    { "field": "product.secret_margin", "op": "EQ", "value": 1 } ] },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.hasCode("definition.unknownField"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("An unknown operator is rejected")
+    void unknownOperatorIsRejected() {
+        String json = """
+                {
+                  "when": { "all": [
+                    { "field": "product.product_group", "op": "MATCHES", "value": "Dr.*" } ] },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.hasCode("definition.unknownOperator"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("An unknown action is rejected")
+    void unknownActionIsRejected() {
+        String json = """
+                {
+                  "when": { "all": [
+                    { "field": "product.available", "op": "EQ", "value": true } ] },
+                  "then": { "action": "DELETE_PRODUCT" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.hasCode("definition.unknownAction"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A group that is neither all nor any is rejected")
+    void groupWithoutModeIsRejected() {
+        String json = """
+                {
+                  "when": { "some": [
+                    { "field": "product.available", "op": "EQ", "value": true } ] },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.hasCode("definition.groupMode"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A group holding both all and any is rejected")
+    void groupWithBothModesIsRejected() {
+        String json = """
+                {
+                  "when": {
+                    "all": [ { "field": "product.available", "op": "EQ", "value": true } ],
+                    "any": [ { "field": "product.in_wishlist", "op": "EQ", "value": true } ]
+                  },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.hasCode("definition.groupMode"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A missing when is rejected")
+    void missingWhenIsRejected() {
+        PolicyDefinitionCodec.ParseResult result = codec.read(
+                "{ \"then\": { \"action\": \"EXCLUDE\" } }");
+
+        assertTrue(result.hasCode("definition.whenMissing"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A missing then is rejected")
+    void missingThenIsRejected() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                { "when": { "all": [
+                  { "field": "product.available", "op": "EQ", "value": true } ] } }
+                """);
+
+        assertTrue(result.hasCode("definition.thenMissing"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("An unknown key is rejected rather than ignored")
+    void unknownKeyIsRejected() {
+        // An ignored typo is a rule that silently does not work. Stored
+        // policies are hand-authored, so a misspelled key must be refused at
+        // the point it is written, not discovered when a recommendation looks
+        // wrong.
+        String json = """
+                {
+                  "when": { "all": [
+                    { "field": "product.available", "operator": "EQ", "value": true } ] },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """;
+
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertFalse(result.ok(), "operator should have been op; the key must not be ignored");
+    }
+
+    @Test
+    @DisplayName("Malformed JSON is reported, not thrown")
+    void malformedJsonIsReported() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("{ \"when\": ");
+
+        assertFalse(result.ok());
+        assertTrue(result.hasCode("definition.malformed"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("Null and blank input are reported, not thrown")
+    void nullAndBlankAreReported() {
+        assertTrue(codec.read(null).hasCode("definition.malformed"));
+        assertTrue(codec.read("   ").hasCode("definition.malformed"));
+    }
+
+    @Test
+    @DisplayName("Every violation names the part of the definition it came from")
+    void violationsCarryAPath() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                {
+                  "when": { "all": [
+                    { "field": "product.nope", "op": "EQ", "value": 1 } ] },
+                  "then": { "action": "EXCLUDE" }
+                }
+                """);
+
+        assertFalse(result.violations().isEmpty());
+        assertTrue(result.violations().stream()
+                        .allMatch(violation -> violation.path() != null
+                                && !violation.path().isBlank()),
+                "every violation needs a path an administrator can act on");
+    }
+}

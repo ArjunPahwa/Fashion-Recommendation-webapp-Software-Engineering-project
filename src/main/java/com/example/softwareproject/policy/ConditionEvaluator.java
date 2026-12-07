@@ -151,8 +151,8 @@ final class ConditionEvaluator {
                     actualNumber.doubleValue(), expectedNumber.doubleValue()));
         }
         // An ordering comparison on a non-numeric field is a configuration
-        // error that schema validation rejects on write. If one reaches here,
-        // it has no effect rather than breaking the request.
+        // error that PolicyValidator rejects on write. If one reaches here, it
+        // has no effect rather than breaking the request.
         return false;
     }
 
