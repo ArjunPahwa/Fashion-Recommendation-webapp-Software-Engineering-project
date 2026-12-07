@@ -13,7 +13,9 @@ between the two is the useful signal.
 | 2 | Authentication and authorization | 2.0 | 1.25 | Register, login, RBAC, admin seeding. Four of five defects were in the test harness rather than the feature |
 | 3 | Policy engine, persisted and administrable | 4.0 | 1.75 | Closed on what it delivered. Catalogue, orchestrator and recommendations moved out; see the drift log |
 | 4 | Catalogue, orchestrator, recommendations, attribution | 2.5 | | The approved contribution. Must not be compressed |
-| 5 | Explanations, minimal UI, measurement | 2.0 | | Was increment 4 |
+| 5 | React frontend — three views with sign-in | 1.0 | | Demonstration requirement, confirmed on day 4 |
+| 6 | Explanation validator and template fallback | 0.75 | | Restored once the deadline was relaxed |
+| 7 | Latency measurement, README, retrospectives | 0.5 | | |
 
 Completed to date: 3.75 ideal days.
 
@@ -63,4 +65,7 @@ that never changes is evidence the process was not agile.
 | 3 | Increment 3 | Split | Committed at 4.0 ideal days across three themes against a 2-to-3-hour day. Closed on the policy engine, its persistence and its administration API; catalogue, orchestrator and recommendations became increment 4 |
 | 3 | S-26 attribution rows | Deferred to increment 4 | Structural, not scheduling: `policy_application.recommendation_id` references `recommendation (id)`, so attribution cannot be persisted before a recommendation exists. The engine already produces the attribution objects and tests assert them in memory |
 | 3 | JSON Schema validation | Replaced | `policy-engine.md` specified a schema document. Roughly half the rules are cross-field — whether `GT` is legal depends on the type of the field named in the same condition — which JSON Schema cannot express, so a schema would have checked the easy half. Replaced by a Java validator plus a validating codec, and the specification was amended to match |
+| 3 | Code deadline | Relaxed | Confirmed on day 4 as "the following week is fine". Capacity roughly doubles. Recorded in `delivery-plan.md` section 8 with what it does and does not change |
+| 3 | Minimal UI | Promoted and enlarged | The plan ranked the UI first to shrink and allowed it to be server-rendered. It is a demonstration requirement: React, three views, real sign-in. The plan was wrong, not the requirement |
+| 3 | Explanation validator | Restored | Would have been cut to protect the frontend under the seven-day constraint. Affordable once the deadline moved, and it is the project's strongest verification artifact |
 | 3 | `POPULARITY` source | Redefined | The plan assumed purchase data in PostgreSQL. The application imports 2,000 customers, so counting its own `interaction` table would measure popularity among the sample rather than in the catalogue. Popularity became a precomputed aggregate over the full 12.7 million purchases, added in migration V2 |
