@@ -1,5 +1,6 @@
 package com.example.softwareproject.customer;
 
+import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductResponse;
 import com.example.softwareproject.security.AuthenticatedCustomer;
 import jakarta.validation.Valid;
@@ -29,9 +30,11 @@ import java.util.List;
 public class MeController {
 
     private final CustomerActivityService activity;
+    private final CatalogQueries catalogue;
 
-    MeController(CustomerActivityService activity) {
+    MeController(CustomerActivityService activity, CatalogQueries catalogue) {
         this.activity = activity;
+        this.catalogue = catalogue;
     }
 
     @GetMapping("/preferences")
@@ -58,7 +61,7 @@ public class MeController {
     @GetMapping("/wishlist")
     public List<ProductResponse> wishlist(
             @AuthenticationPrincipal AuthenticatedCustomer customer) {
-        throw new UnsupportedOperationException("not implemented yet");
+        return catalogue.byIds(activity.wishlist(customer.id()));
     }
 
     @DeleteMapping("/wishlist/{productId}")
