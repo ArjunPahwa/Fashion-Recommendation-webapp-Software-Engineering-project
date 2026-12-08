@@ -60,6 +60,30 @@ public class Customer {
         return role;
     }
 
+    public String getSourceCustomerId() {
+        return sourceCustomerId;
+    }
+
+    /**
+     * A customer brought in from the research dataset.
+     *
+     * The dataset's own identifier is kept in source_customer_id rather than
+     * used as the key, so imported history can be joined to an account
+     * without the dataset's identifier becoming the application's.
+     */
+    static Customer imported(String sourceCustomerId, String email, String passwordHash) {
+        Customer customer = new Customer(
+                UUID.randomUUID(), email, passwordHash, CustomerRole.CUSTOMER);
+        customer.sourceCustomerId = sourceCustomerId;
+        return customer;
+    }
+
+    /** Turns an imported row into an account that can actually sign in. */
+    void makeSignInAccount(String email, String passwordHash) {
+        this.email = email;
+        this.passwordHash = passwordHash;
+    }
+
     static Customer register(String email, String passwordHash) {
         return new Customer(UUID.randomUUID(), email, passwordHash, CustomerRole.CUSTOMER);
     }

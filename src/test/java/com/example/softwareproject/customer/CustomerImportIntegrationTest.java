@@ -1,0 +1,312 @@
+package com.example.softwareproject.customer;
+
+import com.example.softwareproject.AbstractIntegrationTest;
+import com.example.softwareproject.catalog.CatalogImporter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Stories S-07 and S-27: customers, their purchase history, and the profile
+ * vectors computed from it.
+ *
+ * A real database, because the thing most likely to be wrong is the mapping
+ * of a 768-element float array to a PostgreSQL REAL[] column that carries a
+ * CHECK constraint on its length. Synthetic fixtures in a temporary
+ * directory, for the licensing reason recorded in CatalogImportIntegrationTest.
+ */
+class CustomerImportIntegrationTest extends AbstractIntegrationTest {
+
+    private static final Path FIXTURES = Path.of("target", "test-fixtures");
+    private static final int DIMENSIONS = 768;
+    private static final String SOURCE_ONE = "0000aaa1";
+    private static final String SOURCE_TWO = "0000bbb2";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private CatalogImporter catalogImporter;
+
+    @Autowired
+    private CustomerImporter customerImporter;
+
+    @Autowired
+    private CustomerRepository customers;
+
+    @Autowired
+    private CustomerProfileRepository profiles;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void reset() throws IOException {
+        jdbc.update("DELETE FROM interaction");
+        jdbc.update("DELETE FROM customer_profile");
+        jdbc.update("DELETE FROM customer WHERE source_customer_id IS NOT NULL");
+        jdbc.update("DELETE FROM product");
+        Files.createDirectories(FIXTURES);
+        writeCatalogue();
+        catalogImporter.importFrom(FIXTURES);
+    }
+
+    // ------------------------------------------------------------- customers
+
+    @Test
+    @DisplayName("Customers are imported with the dataset id kept separately from the key")
+    void customersAreImported() throws IOException {
+        writeCustomers();
+
+        CustomerImporter.ImportSummary summary = customerImporter.importFrom(FIXTURES);
+
+        assertEquals(2, summary.customersWritten());
+        Customer imported = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+        assertNotNull(imported.getId(), "the key is the application's own UUID");
+        assertEquals(CustomerRole.CUSTOMER, imported.getRole());
+    }
+
+    @Test
+    @DisplayName("An imported customer cannot sign in")
+    void importedCustomersCannotSignIn() throws IOException {
+        // They are data, not accounts. Giving 2,000 rows a usable shared
+        // password would put 2,000 loginable accounts into the auth system for
+        // the sake of a demonstration.
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+
+        Customer imported = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"a-sufficiently-long-password"}
+                                """.formatted(imported.getEmail())))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Importing twice leaves one row per customer")
+    void importIsIdempotent() throws IOException {
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(2, customers.findAll().stream()
+                .filter(customer -> customer.getSourceCustomerId() != null).count());
+        assertEquals(4, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM interaction", Integer.class),
+                "interactions must not be duplicated by a second import");
+    }
+
+    // ----------------------------------------------------------- interactions
+
+    @Test
+    @DisplayName("Purchases are imported with their rebased timestamps")
+    void interactionsAreImported() throws IOException {
+        writeCustomers();
+
+        CustomerImporter.ImportSummary summary = customerImporter.importFrom(FIXTURES);
+
+        assertEquals(4, summary.interactionsWritten());
+        assertEquals(4, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM interaction WHERE kind = 'PURCHASE'", Integer.class));
+        assertNotNull(jdbc.queryForObject(
+                "SELECT max(occurred_at) FROM interaction", java.sql.Timestamp.class));
+    }
+
+    // --------------------------------------------------------------- profiles
+
+    @Test
+    @DisplayName("A profile is written for each customer, 768-dimensional and unit length")
+    void profilesAreWritten() throws IOException {
+        writeCustomers();
+
+        CustomerImporter.ImportSummary summary = customerImporter.importFrom(FIXTURES);
+
+        assertEquals(2, summary.profilesWritten());
+        Customer one = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+        CustomerProfile profile = profiles.findById(one.getId()).orElseThrow();
+
+        assertEquals(DIMENSIONS, profile.getVector().length);
+        assertEquals(2, profile.getInteractionCount());
+
+        double norm = 0.0;
+        for (float value : profile.getVector()) {
+            norm += (double) value * value;
+        }
+        assertEquals(1.0, Math.sqrt(norm), 1e-4);
+    }
+
+    @Test
+    @DisplayName("The vector survives the round trip through the REAL[] column")
+    void vectorRoundTripsThroughPostgres() throws IOException {
+        // The column is REAL[] with CHECK (array_length(vector, 1) = 768).
+        // A mapping that silently stored fewer elements, or reordered them,
+        // would still produce a readable profile and completely wrong
+        // recommendations.
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+
+        Customer one = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+        float[] viaJpa = profiles.findById(one.getId()).orElseThrow().getVector();
+        Integer lengthInDatabase = jdbc.queryForObject(
+                "SELECT array_length(vector, 1) FROM customer_profile WHERE customer_id = ?",
+                Integer.class, one.getId());
+
+        assertEquals(DIMENSIONS, lengthInDatabase);
+        assertEquals(DIMENSIONS, viaJpa.length);
+        // p1 is the only product this customer bought twice as heavily, so the
+        // first dimension dominates and the sign is not flipped.
+        assertTrue(viaJpa[0] > 0.0f, "expected a positive first component, got " + viaJpa[0]);
+    }
+
+    @Test
+    @DisplayName("A customer whose history is all unknown products gets no profile row")
+    void customerWithNoUsableHistoryHasNoProfile() throws IOException {
+        writeCustomersWithUnknownProducts();
+
+        CustomerImporter.ImportSummary summary = customerImporter.importFrom(FIXTURES);
+
+        assertEquals(1, summary.customersWritten());
+        assertEquals(0, summary.profilesWritten());
+        Customer orphan = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+        assertTrue(profiles.findById(orphan.getId()).isEmpty(),
+                "no profile is better than a profile of zeros");
+    }
+
+    // ----------------------------------------------------------- the demo account
+
+    @Test
+    @DisplayName("The demo account signs in and carries an imported customer's history")
+    void demoAccountSignsInWithHistory() throws Exception {
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"demo@example.com","password":"demo-password-long-enough"}
+                                """))
+                .andExpect(status().isOk());
+
+        Customer demo = customers.findByEmailIgnoreCase("demo@example.com").orElseThrow();
+        assertEquals(SOURCE_ONE, demo.getSourceCustomerId(),
+                "the demo account is one of the imported customers, not a separate row");
+        assertTrue(profiles.findById(demo.getId()).isPresent(),
+                "the point of the demo account is that it has a profile");
+    }
+
+    // ------------------------------------------------------------- the guards
+
+    @Test
+    @DisplayName("Importing customers before the catalogue is refused with a usable message")
+    void customersCannotBeImportedBeforeProducts() throws IOException {
+        jdbc.update("DELETE FROM product");
+        writeCustomers();
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> customerImporter.importFrom(FIXTURES));
+
+        assertTrue(thrown.getMessage().toLowerCase().contains("catalogue")
+                        || thrown.getMessage().toLowerCase().contains("product"),
+                thrown.getMessage());
+        assertEquals(0, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM customer WHERE source_customer_id IS NOT NULL",
+                Integer.class));
+    }
+
+    @Test
+    @DisplayName("A customer cannot trigger the import")
+    void customerCannotTriggerImport() throws Exception {
+        String email = "shopper-" + java.util.UUID.randomUUID() + "@example.com";
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"a-sufficiently-long-password"}
+                                """.formatted(email)))
+                .andExpect(status().isCreated());
+        String response = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"a-sufficiently-long-password"}
+                                """.formatted(email)))
+                .andReturn().getResponse().getContentAsString();
+        int start = response.indexOf("\"token\":\"") + 9;
+        String token = response.substring(start, response.indexOf('"', start));
+
+        mockMvc.perform(post("/api/admin/customers/import")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---------------------------------------------------------------- fixtures
+
+    private void writeCatalogue() throws IOException {
+        Files.writeString(FIXTURES.resolve("products.jsonl"), """
+                {"id":"p1","name":"One","product_type":"Vest top",\
+                "product_group":"Garment Upper body","colour_group":"Black",\
+                "department":"Jersey Basic","detail_description":"First.","purchase_count":5}
+                {"id":"p2","name":"Two","product_type":"Shorts",\
+                "product_group":"Garment Lower body","colour_group":"Blue",\
+                "department":"Denim","detail_description":"Second.","purchase_count":9}
+                """, StandardCharsets.UTF_8);
+
+        ByteBuffer buffer = ByteBuffer.allocate(2 * DIMENSIONS * Float.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        for (int row = 0; row < 2; row++) {
+            for (int d = 0; d < DIMENSIONS; d++) {
+                buffer.putFloat(d == row ? 1.0f : 0.0f);
+            }
+        }
+        Files.write(FIXTURES.resolve("product_vectors.bin"), buffer.array());
+    }
+
+    private void writeCustomers() throws IOException {
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,34,ACTIVE
+                %s,27,ACTIVE
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
+        write("interactions.csv", """
+                t_dat,customer_id,article_id,occurred_at,kind
+                2020-09-20,%s,p1,2026-12-01T00:00:00Z,PURCHASE
+                2020-09-21,%s,p1,2026-12-02T00:00:00Z,PURCHASE
+                2020-09-20,%s,p2,2026-12-01T00:00:00Z,PURCHASE
+                2020-09-22,%s,p2,2026-12-03T00:00:00Z,PURCHASE
+                """.formatted(SOURCE_ONE, SOURCE_ONE, SOURCE_TWO, SOURCE_TWO));
+    }
+
+    private void writeCustomersWithUnknownProducts() throws IOException {
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,34,ACTIVE
+                """.formatted(SOURCE_ONE));
+        write("interactions.csv", """
+                t_dat,customer_id,article_id,occurred_at,kind
+                2020-09-20,%s,withdrawn-product,2026-12-01T00:00:00Z,PURCHASE
+                """.formatted(SOURCE_ONE));
+    }
+
+    private void write(String name, String content) throws IOException {
+        Files.writeString(FIXTURES.resolve(name), content, StandardCharsets.UTF_8);
+    }
+}
