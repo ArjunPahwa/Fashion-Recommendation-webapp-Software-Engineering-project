@@ -86,7 +86,7 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     @DisplayName("An imported customer cannot sign in")
-    void importedCustomersCannotSignIn() throws IOException {
+    void importedCustomersCannotSignIn() throws Exception {
         // They are data, not accounts. Giving 2,000 rows a usable shared
         // password would put 2,000 loginable accounts into the auth system for
         // the sake of a demonstration.

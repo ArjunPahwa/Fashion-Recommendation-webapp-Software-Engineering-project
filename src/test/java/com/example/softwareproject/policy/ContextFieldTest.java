@@ -54,10 +54,84 @@ class ContextFieldTest {
     @Test
     @DisplayName("The registry carries every field the specification lists")
     void registryMatchesTheSpecification() {
-        assertEquals(16, ConditionField.values().length,
-                "policy-engine.md section 3.2 lists 16 fields");
+        assertEquals(18, ConditionField.values().length,
+                "policy-engine.md section 3.2 lists 18 fields");
         assertTrue(List.of(ConditionField.values()).contains(ConditionField.CONTEXT_SEASON));
         assertTrue(List.of(ConditionField.values()).contains(ConditionField.CONTEXT_REQUEST_TYPE));
+        assertTrue(List.of(ConditionField.values()).contains(ConditionField.USER_PREFERRED_COLOUR));
+        assertTrue(List.of(ConditionField.values())
+                .contains(ConditionField.USER_PREFERRED_PRODUCT_GROUP));
+    }
+
+    // ------------------------------------------------------ stated preferences
+
+    @Test
+    @DisplayName("A policy can boost the colour a customer said they prefer")
+    void statedColourPreferenceBoosts() {
+        // Why this is a policy field and not ranking code: how much a stated
+        // preference is worth becomes an administrator's choice, changed
+        // without a deployment.
+        CandidateEvaluation evaluation = evaluator.evaluate(
+                List.of(dress()), List.of(preferredColourBoost()), preferring("Black", null));
+
+        assertEquals(0.5 + 0.15, evaluation.ranked().get(0).finalScore(), 1e-9);
+    }
+
+    @Test
+    @DisplayName("The boost does not apply when the customer prefers another colour")
+    void statedColourPreferenceDoesNotApplyToOthers() {
+        CandidateEvaluation evaluation = evaluator.evaluate(
+                List.of(dress()), List.of(preferredColourBoost()), preferring("Blue", null));
+
+        assertEquals(0.5, evaluation.ranked().get(0).finalScore(), 1e-9);
+    }
+
+    @Test
+    @DisplayName("A customer who stated no preference is unaffected, not matched")
+    void absentPreferenceMatchesNothing() {
+        // Someone who skipped onboarding. A null preference makes the
+        // condition false, so the policy has no effect on them rather than
+        // applying to every candidate.
+        CandidateEvaluation evaluation = evaluator.evaluate(
+                List.of(dress()), List.of(preferredColourBoost()), preferring(null, null));
+
+        assertEquals(0.5, evaluation.ranked().get(0).finalScore(), 1e-9);
+    }
+
+    @Test
+    @DisplayName("A stated product group preference is readable too")
+    void statedProductGroupPreferenceIsReadable() {
+        Policy policy = new Policy("prefers-group", "Boost the stated product group",
+                Policy.Scope.CANDIDATE, Policy.Type.SOFT, 10, true,
+                ConditionGroup.all(new Condition(
+                        ConditionField.USER_PREFERRED_PRODUCT_GROUP,
+                        Condition.Operator.EQ, "Dresses")),
+                PolicyAction.boost(0.1));
+
+        CandidateEvaluation evaluation = evaluator.evaluate(
+                List.of(dress()), List.of(policy), preferring(null, "Dresses"));
+
+        assertEquals(0.5 + 0.1, evaluation.ranked().get(0).finalScore(), 1e-9);
+    }
+
+    private static Policy preferredColourBoost() {
+        return new Policy("prefers-colour", "Boost the stated colour",
+                Policy.Scope.CANDIDATE, Policy.Type.SOFT, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.PRODUCT_COLOUR_GROUP,
+                                Condition.Operator.EQ, "Black"),
+                        new Condition(ConditionField.USER_PREFERRED_COLOUR,
+                                Condition.Operator.EQ, "Black")),
+                PolicyAction.boost(0.15));
+    }
+
+    private static EvaluationContext preferring(String colour, String productGroup) {
+        return new EvaluationContext(
+                new EvaluationContext.User(25, 10, "Jersey Basic", false,
+                        colour, productGroup),
+                new EvaluationContext.Request(
+                        EvaluationContext.Season.SUMMER,
+                        EvaluationContext.RequestType.HOMEPAGE));
     }
 
     @Test

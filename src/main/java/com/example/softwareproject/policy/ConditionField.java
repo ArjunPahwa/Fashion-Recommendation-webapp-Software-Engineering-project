@@ -13,6 +13,14 @@ public enum ConditionField {
     USER_DAYS_SINCE_LAST_PURCHASE("user.days_since_last_purchase", Namespace.USER, FieldType.NUMBER),
     USER_TOP_PRODUCT_GROUP("user.top_product_group", Namespace.USER, FieldType.STRING),
     USER_IS_NEW("user.is_new", Namespace.USER, FieldType.BOOLEAN),
+    // Stated during onboarding, as distinct from the four above, which are
+    // derived from behaviour. STRING rather than ENUM: the values come from
+    // the catalogue's own colour and product group vocabulary, which the
+    // dataset defines and which an enum here would duplicate and then drift
+    // from.
+    USER_PREFERRED_COLOUR("user.preferred_colour", Namespace.USER, FieldType.STRING),
+    USER_PREFERRED_PRODUCT_GROUP(
+            "user.preferred_product_group", Namespace.USER, FieldType.STRING),
 
     CONTEXT_SEASON("context.season", Namespace.CONTEXT, FieldType.STRING),
     CONTEXT_REQUEST_TYPE("context.request_type", Namespace.CONTEXT, FieldType.STRING),

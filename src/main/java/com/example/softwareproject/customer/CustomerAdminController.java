@@ -28,7 +28,7 @@ public class CustomerAdminController {
     }
 
     @PostMapping("/import")
-    public CustomerImporter.ImportSummary importCustomers() {
-        return importer.importFrom(fixtures);
+    public CustomerImportResponse importCustomers() {
+        return CustomerImportResponse.from(importer.importFrom(fixtures));
     }
 }

@@ -22,6 +22,7 @@ that surfaced at runtime.
 | 7 | 2026-12-04 | 1 | `AbstractIntegrationTest` | Test failure | The shared container used `@Testcontainers` + `@Container`, which is a per-class lifecycle: a new container started for each test class while Spring reused its cached application context, so the datasource kept pointing at the first container's port after it had been stopped. Later classes failed with `Connection to localhost:32789 refused` after 30-second Hikari timeouts | major | Replaced with the singleton-container pattern: a static field started in a static initialiser, no lifecycle annotations, cleaned up by Ryuk at JVM exit. Verified: 28 tests pass, one container, suite time 4m44s to 8.8s | Fix for defects 5 and 6 was introduced without accounting for the interaction between two independent lifecycles — JUnit's per-class container and Spring's cross-class context cache |
 | 8 | 2026-12-07 | 3 | `ConditionField` | Review while building validation | The field registry held 14 fields where `docs/design/policy-engine.md` section 3.2 specifies 16: `context.season` and `context.request_type` were absent, so the specification's own worked example — boost dresses in summer — could not be expressed at all. No test caught it because no test used those fields | major | Both fields added and resolved from `EvaluationContext.Request`; `ContextFieldTest` now asserts the registry size against the specification and exercises the worked example in and out of season | Implementation diverged from a written specification and nothing compared the two. The exhaustive switch protects against *adding* a field without resolving it, but nothing protected against *omitting* one |
 | 9 | 2026-12-07 | 3 | `config.SecurityConfiguration` | Reading a passing test run's log | Spring Boot auto-configures an in-memory user with a random password, logged at every startup, because the application declares no `UserDetailsService`, `AuthenticationProvider` or `AuthenticationManager` bean — authentication is done directly in `AuthenticationService`. Not currently exploitable: no `httpBasic` and no `formLogin`, so no filter consumes a username and password, and the fallback is `denyAll`. It is a latent fault, not a live one — adding `httpBasic()` for one debugging session would make that account live immediately, with its password already in the logs | minor | **Open.** Fix is to declare a `UserDetailsService` that resolves nobody, which makes the auto-configuration back off, plus a test asserting no `InMemoryUserDetailsManager` bean exists. Deferred against the remaining time budget, deliberately and with the user's decision, not forgotten | Not an AI error and not a specification error: an unexamined framework default. `CLAUDE.md` section 5 states the security rules the code must follow but says nothing about what the framework switches on by itself |
+| 10 | 2026-12-08 | 4 | `customer.CustomerImporter` | Integration test run | Seven tests failed with a foreign key violation on `interaction.customer_id`, for customer rows created three lines earlier in the same method. Cause: `CustomerRepository.save` only queues an insert in Hibernate's persistence context, which flushes at commit, while the interaction rows are written with `JdbcTemplate`, which reaches the connection immediately. The JDBC statements therefore ran before the customer rows existed | major | Fixed by an explicit `customers.flush()` at the point where the two mechanisms meet, with a comment saying why. The mixing itself is kept deliberately: the real import writes 53,509 interaction rows, which belongs in a JDBC batch rather than in 53,509 entities | **A fifth root cause: an ordering assumption across two persistence mechanisms in one transaction.** `save` was read as "written" when it means "queued". Not a library-version problem and not a specification divergence — a wrong mental model of when work actually happens |
 
 ## Column notes
 
@@ -89,6 +90,16 @@ Entry 3 is kept in the table although it was withdrawn. An assumption that
 proved unnecessarily cautious is as much a finding about AI-assisted
 development as one that proved wrong, and deleting it would make the log look
 tidier than the work actually was.
+
+Defect 10 adds a fifth root cause and the first that is purely about
+*timing*. Every earlier entry was a wrong fact — a package that had moved, a
+field that was missing, a version that was unmanaged. This one was a correct
+fact with the wrong model of when it takes effect, and the symptom actively
+misled: a foreign key violation naming a row that the code had just created.
+The mitigation does not generalise to "always flush"; it is narrower and more
+useful: where raw SQL and an object mapper write inside one transaction, the
+raw SQL sees only what has been flushed, so the ordering has to be made
+explicit at the boundary where they meet.
 
 ## Observations that are not defects
 

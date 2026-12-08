@@ -161,6 +161,8 @@ name, so renaming a constant cannot invalidate stored policies.
 | `user.days_since_last_purchase` | NUMBER |
 | `user.top_product_group` | STRING |
 | `user.is_new` | BOOLEAN |
+| `user.preferred_colour` | STRING |
+| `user.preferred_product_group` | STRING |
 | `context.season` | ENUM (SPRING, SUMMER, AUTUMN, WINTER) |
 | `context.request_type` | ENUM (HOMEPAGE, SIMILAR_ITEM, WISHLIST) |
 | `product.product_group` | STRING |
@@ -174,8 +176,41 @@ name, so renaming a constant cannot invalidate stored policies.
 | `candidate.source_rank` | NUMBER |
 | `candidate.source_score` | NUMBER |
 
-Adding a field is a code change plus a registry entry plus a test. It is not
-configuration. This is the boundary that keeps the engine safe.
+Eighteen fields. Adding one is a code change plus a registry entry plus a
+test. It is not configuration. This is the boundary that keeps the engine
+safe, and `ContextFieldTest` asserts the count so that the registry and this
+table cannot drift apart again — defect 8 was exactly that, a registry with
+fourteen entries against a specification that named sixteen, which no test
+caught because no test used the missing two.
+
+**Stated preferences, and why they are policy fields rather than ranking
+input.** `user.preferred_colour` and `user.preferred_product_group` hold what
+a customer said about themselves during onboarding, as distinct from the four
+fields above them, which are all derived from what they did. They are STRING
+rather than ENUM: the values come from the catalogue's own colour and product
+group vocabulary, which the dataset defines and which no enum here should
+duplicate.
+
+A stated preference cannot feed the visual source — a colour is not an
+embedding — so the alternative was to apply it directly in the ranking code.
+That would put a recommendation decision outside the policy engine, which
+section 1 of `CLAUDE.md` exists to prevent. As a policy field it is an
+administrator's choice how much a stated colour preference is worth, changed
+without a deployment, which is the configurability this project is about:
+
+```json
+{
+  "when": { "all": [
+    { "field": "product.colour_group", "op": "EQ", "value": "Black" },
+    { "field": "user.preferred_colour", "op": "EQ", "value": "Black" }
+  ]},
+  "then": { "action": "BOOST", "value": 0.15 }
+}
+```
+
+A null preference — a customer who skipped onboarding — makes the condition
+false under the rule in section 3.5, so the policy has no effect on them
+rather than matching everything.
 
 ### 3.3 Operators
 

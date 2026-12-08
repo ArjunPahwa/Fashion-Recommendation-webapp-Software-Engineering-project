@@ -71,23 +71,12 @@ public class PolicyAdminController {
                 : rejected(outcome);
     }
 
-    /**
-     * 400 with every violation, in a body of its own rather than the shared
-     * ApiError. ApiError carries its details as a Map keyed by field, and two
-     * violations can share a path — a condition that is wrong in two ways —
-     * so a map would silently drop one. An administrator fixing a policy needs
-     * the whole list.
-     */
+    /** 400 with every violation; see PolicyRejection for why it is its own body. */
     private static ResponseEntity<PolicyRejection> rejected(PolicyStore.SaveOutcome outcome) {
         return ResponseEntity.badRequest().body(new PolicyRejection(
                 "policy_rejected",
                 outcome.violations().stream()
                         .map(PolicyResponse.ViolationResponse::from)
                         .toList()));
-    }
-
-    /** Why a submitted policy was refused. */
-    public record PolicyRejection(
-            String error, List<PolicyResponse.ViolationResponse> violations) {
     }
 }

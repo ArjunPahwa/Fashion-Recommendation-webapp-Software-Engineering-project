@@ -85,7 +85,6 @@ com.example.softwareproject
 │                        validation, retry, template fallback, caching
 ├── scheduling/          job definitions, dependencies, state machine,
 │                        retries, duplicate-run prevention
-├── mlclient/            HTTP client for the FastAPI service (DTOs only)
 └── common/              error handling, logging, shared types
 ```
 
@@ -107,6 +106,30 @@ Rules:
 - No cross-package access to another package's internals. Talk through its
   public service interface.
 - `mlclient` contains DTOs and HTTP calls only — never business rules.
+
+## 2b. Request and response types
+
+DTOs live in the package of the feature they belong to, beside the controller
+that uses them, rather than in a `dto` or `api` package of their own. The
+project is organised by feature throughout and the HTTP surface is part of a
+feature, not a layer across all of them.
+
+Four rules, each of which exists because breaking it is easy and the damage is
+invisible until something downstream changes:
+
+- **An entity is never returned from a controller.** Returning one publishes
+  the database schema as the API and makes a column rename a breaking change.
+- **A service's own types are never returned from a controller either.** This
+  was being broken: both importers' `ImportSummary` records, which a service
+  returns to its caller, were serialised straight to HTTP, so changing what an
+  importer reports internally would silently have changed the API. Each
+  endpoint now has a response record of its own.
+- **Every request record carries its own validation annotations**, and every
+  field that the application needs is `@NotNull` or `@NotBlank`. The request
+  mapper ignores unknown keys, so a misspelled field name is otherwise a
+  silently defaulted value rather than a rejected request.
+- **Requests and responses are records**, not classes with setters. They are
+  values that cross a boundary once.
 
 ## 3. Policy engine rules (non-negotiable)
 

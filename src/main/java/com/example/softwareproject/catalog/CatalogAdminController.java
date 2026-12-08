@@ -35,9 +35,9 @@ public class CatalogAdminController {
     }
 
     @PostMapping("/import")
-    public CatalogImporter.ImportSummary importCatalog() {
+    public CatalogImportResponse importCatalog() {
         try {
-            return importer.importFrom(fixtures);
+            return CatalogImportResponse.from(importer.importFrom(fixtures));
         } catch (IllegalStateException e) {
             // Translated rather than left to propagate. IllegalStateException
             // is too general a type to be given one HTTP meaning across the

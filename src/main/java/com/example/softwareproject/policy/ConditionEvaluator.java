@@ -99,6 +99,9 @@ final class ConditionEvaluator {
             case USER_DAYS_SINCE_LAST_PURCHASE -> user == null ? null : user.daysSinceLastPurchase();
             case USER_TOP_PRODUCT_GROUP -> user == null ? null : user.topProductGroup();
             case USER_IS_NEW -> user == null ? null : user.isNew();
+            case USER_PREFERRED_COLOUR -> user == null ? null : user.preferredColour();
+            case USER_PREFERRED_PRODUCT_GROUP ->
+                    user == null ? null : user.preferredProductGroup();
 
             // Enums are compared by name so a policy's JSON carries a string
             // rather than an ordinal, which would break the moment the enum
