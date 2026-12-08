@@ -47,13 +47,31 @@ public final class ProductVectors {
      * each one means the fixtures are inconsistent and the application must
      * not start with a catalogue whose vectors belong to different products.
      */
-    public static ProductVectors load(List<String> productIds, Path vectorFile) {
-        if (!Files.exists(vectorFile)) {
+    /**
+     * Builds the vectors directly, without a file.
+     *
+     * The file is the only source in production, but tests of anything that
+     * consumes vectors should not have to write 768 floats to disk to get
+     * one. Same validation as load: ids and rows must agree, and an id cannot
+     * appear twice.
+     */
+    public static ProductVectors of(List<String> productIds, float[][] rows) {
+        if (productIds.size() != rows.length) {
             throw new IllegalStateException(
-                    "Vector file " + vectorFile + " does not exist; "
-                            + "run scripts/build_fixtures.py");
+                    productIds.size() + " ids against " + rows.length + " vectors");
         }
+        Map<String, Integer> rowById = indexOf(productIds);
+        for (int row = 0; row < rows.length; row++) {
+            if (rows[row].length != DIMENSIONS) {
+                throw new IllegalStateException(
+                        "Vector at row " + row + " has " + rows[row].length
+                                + " dimensions, expected " + DIMENSIONS);
+            }
+        }
+        return new ProductVectors(List.copyOf(productIds), Map.copyOf(rowById), rows);
+    }
 
+    private static Map<String, Integer> indexOf(List<String> productIds) {
         Map<String, Integer> rowById = new HashMap<>(productIds.size() * 2);
         for (int row = 0; row < productIds.size(); row++) {
             Integer previous = rowById.put(productIds.get(row), row);
@@ -64,6 +82,17 @@ public final class ProductVectors {
                                 + "one of them would shadow the other's vector");
             }
         }
+        return rowById;
+    }
+
+    public static ProductVectors load(List<String> productIds, Path vectorFile) {
+        if (!Files.exists(vectorFile)) {
+            throw new IllegalStateException(
+                    "Vector file " + vectorFile + " does not exist; "
+                            + "run scripts/build_fixtures.py");
+        }
+
+        Map<String, Integer> rowById = indexOf(productIds);
 
         byte[] bytes;
         try {

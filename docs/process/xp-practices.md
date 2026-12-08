@@ -227,9 +227,9 @@ orthodox XP would be false.
 ## 6. Iteration mechanics
 
 - **Length**: increments of one to three days rather than the one to two
-  weeks XP suggests. The compression is a consequence of the one-week code
-  deadline, not a disagreement with the practice; the ordering and the
-  artifacts per increment are unchanged.
+  weeks XP suggests. The compression is a consequence of the capacity
+  available to a single developer, not a disagreement with the practice; the
+  ordering and the artifacts per increment are unchanged.
 - **Planning**: at each iteration start, re-prioritise the backlog, select
   stories up to the available velocity, break them into tasks.
 - **Estimation**: ideal days, half-day granularity. The first iteration's

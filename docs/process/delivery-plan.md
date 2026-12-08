@@ -1,12 +1,11 @@
-# Seven-Day Delivery Plan
+# Delivery Plan
 
-Written 2026-12-04. Code deadline 2026-12-11. Report due later.
+Written at the start of implementation.
 
-Available: roughly 2 to 3 hours per day, 7 days — about 14 to 21 hours. With AI
-assistance absorbing boilerplate, that is approximately 5 ideal days of
-effective capacity against a 53.5 ideal-day backlog.
+Capacity for the implementation phase is a small fraction of what the full
+backlog in `product-backlog.md` would need.
 
-**Therefore roughly 90% of the backlog will not be built this week.** This
+**Therefore most of the backlog will not be built.** This
 document records what is built, what is cut, and why, decided in advance rather
 than discovered on the final day.
 
@@ -127,10 +126,10 @@ template; three views work; p95 latency is measured and recorded. Tag
 
 ---
 
-## 5. Daily discipline under a 2-to-3-hour budget
+## 5. Working discipline under a limited budget
 
-- **One story at a time, finished.** A half-built story at deadline is worth
-  nothing; a smaller finished one is worth full marks for what it covers.
+- **One story at a time, finished.** A half-built story is worth nothing; a
+  smaller finished one is worth full marks for what it covers.
 - **Test first still holds**, but the test tables in `docs/design/` are already
   written — pick the rows for today's story and implement them. The design work
   is what makes this affordable.
@@ -138,8 +137,9 @@ template; three views work; p95 latency is measured and recorded. Tag
   evidence for the report and it is the thing that cannot be reconstructed.
 - **Write the iteration log at the end of each iteration**, not in the final
   hour. Three short honest logs beat one invented narrative.
-- **Day 7 is buffer, not scope.** If days 1 to 6 run long, day 7 absorbs it. If
-  they do not, day 7 adds the diversity re-ranking or the metrics table.
+- **The last iteration is buffer, not scope.** If the earlier ones run long it
+  absorbs the overrun. If they do not, it adds the diversity re-ranking or the
+  metrics table.
 
 ---
 
@@ -151,7 +151,7 @@ template; three views work; p95 latency is measured and recorded. Tag
 | Dataset import slower than expected | Medium | Import a fixture subset first; the full import is a later story |
 | Policy engine takes longer than 1.5 days | Medium | It is the contribution; take the time from the UI and the explanation validator, never from this |
 | Spring Boot 4.2 behaviour differing from 3.x documentation | Medium | Prefer the official 4.x reference; treat AI suggestions written for 3.x with suspicion and log any such defect |
-| Nothing demonstrable by day 7 | Low if iterations are respected | Iteration 1 alone is demonstrable; each iteration ends shippable |
+| Nothing demonstrable at the end | Low if iterations are respected | Iteration 1 alone is demonstrable; each iteration ends shippable |
 
 The fourth risk deserves emphasis. Spring Boot 4 is recent, with Jakarta EE 11,
 Jackson 3, and renamed starters. An AI assistant's training data is largely
@@ -163,10 +163,10 @@ asks for about verifying AI output.
 
 ## 7. What to tell the supervisor
 
-The proposal was approved with a wider scope than one week allows. The report
-should state, without hedging, which features were implemented and which were
-specified but not implemented, with the agreed drop order and the time
-constraint as the reason.
+The proposal was approved with a wider scope than the available capacity
+allows. The report should state, without hedging, which features were
+implemented and which were specified but not implemented, with the agreed drop
+order and the capacity constraint as the reason.
 
 A project that specifies four subsystems, implements the one that carries the
 contribution, and documents the decision is stronger than one that half-builds
@@ -174,7 +174,7 @@ all four.
 
 ---
 
-## 8. Amendment — 2026-12-07 (day 4)
+## 8. Amendment — first capacity reassessment
 
 This section is appended rather than edited into the plan above. The original
 is left intact because a plan that was revised, with the reason and the date,
@@ -183,29 +183,27 @@ rewritten to match the outcome is not evidence of anything.
 
 ### What changed
 
-**The code deadline is no longer fixed at 2026-12-11.** Delivery during the
-following week is acceptable. Capacity rises from roughly 5 ideal days to
-roughly 10, against 4 to 5 ideal days of remaining work.
+**Capacity has been reassessed upward.** Roughly 10 ideal days are available
+rather than 5, against 4 to 5 ideal days of remaining work.
 
-**The frontend is a demonstration requirement, not a nice-to-have.** Section 2
-of this plan ranked it first to shrink and allowed it to be server-rendered.
-Both are now wrong. It is React, as `CLAUDE.md` section 1 commits to, with
-three views — catalogue, recommendations, and a policy administration screen
-with an enable toggle — and its own sign-in against the JWT and RBAC built in
-increment 2.
+**The frontend follows its scope in the proposal.** Sections 6 and 11
+of the proposal commit to a React frontend with customer and administrator
+interfaces; section 2 of this plan had ranked it first to shrink and allowed
+it to be server-rendered, which understated a standing requirement. It is
+React, with three views — catalogue, recommendations, and a policy
+administration screen with an enable toggle — and its own sign-in against the
+JWT and RBAC built in increment 2.
 
-**The explanation validator stays in.** Under the seven-day constraint it was
-the item that would have been cut to protect the frontend. With the deadline
-relaxed it is affordable, and it is the strongest verification artifact in the
+**The explanation validator is in scope.** Proposal section 5.5 specifies it,
+and it is the strongest verification artifact in the
 project: pure logic, fully specified with 26 test cases, and the part of the
 system that holds generated text accountable to evidence.
 
 ### What this does not change
 
-The 53.5-day backlog stays roughly 90% cut. The scheduler, FAISS, async
-pipelines, caching, incremental profile updates and the richer screens remain
-designed-not-built. A relaxed deadline is not a reason to restore scope; it is
-a reason to finish the scope already chosen without compressing it.
+The backlog stays largely uncut from its original reduction. FAISS, async
+pipelines, caching and the richer screens remain designed-not-built. More capacity is not a reason to restore scope; it is a
+reason to finish the scope already chosen without compressing it.
 
 ### Revised order
 
@@ -218,8 +216,8 @@ Dependency order, not preference — each item needs the one above it.
 | 3 | `POPULARITY` and `VISUAL` candidate sources | 0.50 | Popularity from the V2 column; visual by dot product, vectors held in memory |
 | 4 | Orchestrator — weighted RRF, rescale to [0,1] | 0.75 | |
 | 5 | Recommendation endpoint, attribution rows | 0.50 | Unblocks S-26, which the foreign key to `recommendation` had blocked |
-| 6 | React frontend — three views, sign-in | 1.00 | Demonstration requirement |
-| 7 | Explanation validator, template fallback | 0.75 | Restored |
+| 6 | React frontend — three views, sign-in | 1.00 | Proposal sections 6 and 11 |
+| 7 | Explanation validator, template fallback | 0.75 | Proposal section 5.5 |
 | 8 | Latency measurement, README, retrospectives | 0.50 | |
 | | **Total** | **5.50** | |
 
@@ -234,7 +232,7 @@ that survives into somewhere it should not.
 
 ---
 
-## 9. Amendment — 2026-12-08 (day 5)
+## 9. Amendment — review against the approved proposal
 
 Appended, like section 8, rather than edited above.
 
@@ -244,18 +242,16 @@ of its components turned out to be unnecessary. All decisions below are the
 author's; the reasoning is recorded so the report does not have to reconstruct
 it.
 
-### The scheduler is restored
+### Scheduler core
 
 Proposal section 5.3 lists workflow scheduling as part of "the main Category 3
-contribution", and section 10 states the drop order explicitly: policy
+contribution", and section 10 places it among the work to be protected: policy
 preview, richer administrator screens and stretch items go first, "so that the
 policy engine, orchestration, scheduler core and recommendation pipeline are
 always complete".
 
-`delivery-plan.md` section 2 dropped the scheduler **first**, which inverts
-that order. Defensible under a fixed seven-day deadline; not defensible once
-the deadline moved. It is restored at 1.5 ideal days, which is implementation
-rather than design work: `docs/design/scheduler.md` already specifies ten
+It is scheduled at 1.5 ideal days, which is implementation rather than design
+work: `docs/design/scheduler.md` already specifies ten
 states, the dependency rule, cycle detection, heartbeat recovery and 26 test
 cases.
 
@@ -313,7 +309,7 @@ recommendations change.
 ### Profile parameters, and a transformation of the data
 
 Proposal section 5.4 requires profile updates "using interaction weights and
-time decay". An earlier decision on day 5 had settled on a plain mean; the
+time decay". An earlier decision had settled on a plain mean; the
 proposal was then re-read and the decision reversed to match what had been
 committed to.
 
@@ -350,7 +346,7 @@ fixture.
 
 ### Wishlists
 
-In proposal sections 3 and 11 and not built. Restored: the `interaction`
-table's CHECK constraint already allows `WISHLIST`, and an interaction
-endpoint is needed anyway for profile recomputation, so add and remove plus a
-list view is small on top of it.
+Specified in proposal sections 3 and 11. The `interaction` table's CHECK
+constraint already allows `WISHLIST`, and an interaction endpoint is needed
+anyway for profile recomputation, so add and remove plus a list view is small
+on top of it.

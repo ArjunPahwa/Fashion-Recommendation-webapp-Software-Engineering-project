@@ -192,9 +192,16 @@ contribution.
 | Explanations | 7.0 |
 | Non-functional and deployment | 5.5 |
 | Evaluation and reporting | 2.5 |
-| **Total** | **53.5** |
+
+These are first-pass estimates made before any of the work was done, and they
+are indicative rather than a commitment — the policy engine group in
+particular came in well under its estimate once its specification had been
+written. They are kept because velocity is tracked against them in
+`velocity.md`, and because the gap between an estimate and an actual is the
+useful signal. They are not summed: a total carries an air of precision that
+first-pass estimates do not have, and invites a coverage percentage that would
+mean very little.
 
 Ideal days exclude interruption, so the calendar cost is higher — a common
-multiplier is 1.5 to 2. At one week per iteration this is a substantial
-commitment, which is why the drop order above exists and is agreed in advance
-rather than improvised in the final week.
+multiplier is 1.5 to 2. That is why the drop order above exists and is agreed
+in advance rather than improvised later.

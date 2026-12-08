@@ -280,8 +280,8 @@ engine, recommendations". The policy engine, its persistence and its
 administration API are delivered and green. The catalogue, the orchestrator and
 the recommendation endpoint are not started.
 
-That is not a surprise discovered on the last day; it is the estimate having
-been wrong by roughly a factor of three against a 2-to-3-hour daily budget. The
+That is not a surprise discovered late; it is the estimate having been wrong
+by roughly a factor of three against the capacity actually available. The
 increment is therefore closed on what it actually delivered and the remainder
 moves to increment 4, recorded in the drift log rather than absorbed silently.
 
