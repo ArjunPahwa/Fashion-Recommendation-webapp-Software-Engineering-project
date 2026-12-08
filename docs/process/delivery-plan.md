@@ -310,10 +310,47 @@ recommendations change.
 | 8 | Latency measurement, README, retrospectives | 0.50 |
 | | **Total** | **6.50** |
 
-### Still open
+### Profile parameters, and a transformation of the data
 
-Whether the 2,000 imported customers appear in the research pipeline's BPR
-output. They were selected by purchase count, the pipeline selected its own;
-if the two sets do not overlap, the selection rule in
-`scripts/build_fixtures.py` changes to draw from customers that have BPR rows,
-so that every imported customer exercises all three sources.
+Proposal section 5.4 requires profile updates "using interaction weights and
+time decay". An earlier decision on day 5 had settled on a plain mean; the
+proposal was then re-read and the decision reversed to match what had been
+committed to.
+
+| Parameter | Value | Reason |
+|---|---|---|
+| Purchase weight | 1.0 | The strongest statement of preference available |
+| Wishlist weight | 0.6 | Deliberate and durable, but not acted on |
+| Like weight | 0.4 | Deliberate, momentary |
+| View weight | 0.1 | May be accidental, so it counts for little |
+| Half-life | 90 days | Roughly a fashion season, which matches the domain and connects to the `context.season` policy field |
+
+**Interaction timestamps are rebased.** The dataset's final day is mapped to
+the day the fixtures are built, with every gap between a customer's purchases
+preserved exactly. Without this, decay is meaningless here: the data ends in
+September 2020, so against wall-clock time every imported purchase is more
+than six years old and decays to nothing at any sensible half-life — the
+function working correctly and producing noise for all 2,000 profiles. The
+current shift is 2,268 days.
+
+This is a deliberate transformation and is declared as a threat to validity in
+the evaluation: relative recency within a customer's history is preserved,
+absolute recency is not, so nothing may be concluded about seasonality from
+the rebased dates. Both columns are written — `t_dat` as the dataset recorded
+it, `occurred_at` rebased — so the original is never lost.
+
+### Customer selection now requires BPR coverage
+
+Customers are drawn from those that have BPR candidates **and** 5 to 100
+purchases in the catalogue, rather than selected by purchase count and checked
+for overlap afterwards. Selecting from the intersection means it cannot come
+out empty, and every imported customer exercises all three sources. The script
+fails loudly if the intersection is empty rather than writing an empty
+fixture.
+
+### Wishlists
+
+In proposal sections 3 and 11 and not built. Restored: the `interaction`
+table's CHECK constraint already allows `WISHLIST`, and an interaction
+endpoint is needed anyway for profile recomputation, so add and remove plus a
+list view is small on top of it.

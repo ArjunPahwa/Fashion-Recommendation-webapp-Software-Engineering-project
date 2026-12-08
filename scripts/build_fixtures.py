@@ -39,6 +39,24 @@ CUSTOMER_COUNT = 2000
 
 CHUNK_ROWS = 2_000_000
 
+# Interaction timestamps are rebased so that the dataset's final day becomes
+# the day the fixtures were built, preserving every gap between purchases.
+#
+# Without this, time decay is meaningless here. The dataset ends in September
+# 2020, so against wall-clock time every imported purchase is over six years
+# old and decays to nothing whatever half-life is chosen: the decay function
+# would be working correctly and producing noise for all 2,000 profiles.
+# Rebasing puts the imported history on the same timeline as interactions
+# recorded in the application, so one is comparable with the other.
+#
+# This is a deliberate transformation of the data and is stated as such in the
+# report. Both dates are written: t_dat is the dataset's own, occurred_at is
+# the rebased one the application uses.
+REBASE_INTERACTION_DATES = True
+
+BPR_FILE = "bpr_recommendations.csv"
+BPR_COLUMNS = ["customer_id", "article_id", "rank", "score"]
+
 TRANSACTION_COLUMNS = ["t_dat", "customer_id", "article_id"]
 CUSTOMER_COLUMNS = ["customer_id", "age", "club_member_status"]
 ARTICLE_COLUMNS = ["article_id", "prod_name", "product_type_name",
@@ -63,6 +81,59 @@ def check_columns(path: Path, required: list[str]) -> None:
     missing = [column for column in required if column not in header.columns]
     if missing:
         fail(f"{path.name} is missing {missing}; it has {list(header.columns)}")
+
+
+def read_bpr_customers(bpr_path):
+    """Every customer the BPR model produced candidates for."""
+    customers = set()
+    for chunk in pd.read_csv(bpr_path, usecols=["customer_id"],
+                             dtype=str, chunksize=CHUNK_ROWS):
+        customers.update(chunk["customer_id"])
+    return customers
+
+
+def write_bpr_candidates(bpr_path, selected, article_ids, out_dir):
+    """The BPR candidate lists for the selected customers only.
+
+    Also drops candidates for articles that are not in the catalogue. The
+    research pipeline selected 5,000 articles and 18 of them have no embedding,
+    so a few recommendations point at products this application does not hold.
+    The count is reported rather than silently absorbed.
+    """
+    kept = []
+    dropped = 0
+    for chunk in pd.read_csv(bpr_path, usecols=BPR_COLUMNS,
+                             dtype={"customer_id": str, "article_id": str,
+                                    "rank": int, "score": float},
+                             chunksize=CHUNK_ROWS):
+        mine = chunk[chunk["customer_id"].isin(selected)]
+        in_catalogue = mine[mine["article_id"].isin(article_ids)]
+        dropped += len(mine) - len(in_catalogue)
+        kept.append(in_catalogue)
+
+    candidates = pd.concat(kept, ignore_index=True).sort_values(
+        ["customer_id", "rank"], kind="stable")
+    candidates.to_csv(out_dir / "bpr_candidates.csv", index=False)
+
+    if dropped:
+        print(f"  dropped {dropped:,} BPR candidates for articles "
+              "outside the catalogue")
+    return len(candidates), dropped
+
+
+def rebase(interactions):
+    """Shift every timestamp so the dataset's last day becomes today.
+
+    Gaps between a customer's purchases are preserved exactly; only the origin
+    moves. See REBASE_INTERACTION_DATES for why.
+    """
+    dates = pd.to_datetime(interactions["t_dat"], format="%Y-%m-%d")
+    today = pd.Timestamp.now("UTC").tz_convert(None).normalize()
+    shift = today - dates.max()
+    interactions = interactions.copy()
+    interactions["occurred_at"] = (dates + shift).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    interactions["kind"] = "PURCHASE"
+    return interactions, shift
 
 
 def write_catalogue(articles_path, article_ids, popularity, embedding_ids,
@@ -140,14 +211,18 @@ def main() -> None:
     customers = raw_dir / "customers.csv"
     articles = raw_dir / "articles.csv"
     embeddings = out_dir / "vit_b16_embeddings.npz"
+    # The research pipeline's output sits beside raw/, not inside it. Read
+    # only: nothing under the research folder is ever written to.
+    bpr = raw_dir.parent / "processed" / BPR_FILE
 
-    for path in (transactions, customers, articles, embeddings):
+    for path in (transactions, customers, articles, embeddings, bpr):
         if not path.exists():
             fail(f"{path} not found")
 
     check_columns(transactions, TRANSACTION_COLUMNS)
     check_columns(customers, CUSTOMER_COLUMNS)
     check_columns(articles, ARTICLE_COLUMNS)
+    check_columns(bpr, BPR_COLUMNS)
 
     # The ids in the embedding artifact decide the catalogue. Every id is a
     # zero-padded 10-character string: read as an integer, '0108775015' becomes
@@ -180,10 +255,22 @@ def main() -> None:
         fail("no transaction referenced an article with an embedding; "
              "check that article_id was read as text in both files")
 
-    selected = sorted(
+    # A customer is only useful here if all three candidate sources can run
+    # for them, and BPR has no factors for a customer its model never saw.
+    # Selecting from the BPR output rather than checking afterwards means the
+    # intersection cannot come out empty.
+    bpr_customers = read_bpr_customers(bpr)
+    print(f"BPR output covers {len(bpr_customers):,} customers")
+
+    eligible = [
         customer for customer, count in per_customer.items()
-        if MIN_PURCHASES <= count <= MAX_PURCHASES
-    )[:CUSTOMER_COUNT]
+        if MIN_PURCHASES <= count <= MAX_PURCHASES and customer in bpr_customers
+    ]
+    if not eligible:
+        fail("no customer has both a purchase history in the catalogue and BPR "
+             "candidates; the two selections do not overlap at all")
+
+    selected = sorted(eligible)[:CUSTOMER_COUNT]
 
     if len(selected) < CUSTOMER_COUNT:
         print(f"  note: only {len(selected):,} customers met the history window")
@@ -211,6 +298,12 @@ def main() -> None:
     interactions = interactions.sort_values(
         ["customer_id", "t_dat", "article_id"], kind="stable")
 
+    shift = pd.Timedelta(0)
+    if REBASE_INTERACTION_DATES:
+        interactions, shift = rebase(interactions)
+        print(f"interaction dates shifted forward by {shift.days:,} days "
+              f"({shift.days / 365.25:.1f} years)")
+
     # ---- the selected customers' own attributes ----------------------------
 
     customer_rows = []
@@ -230,6 +323,9 @@ def main() -> None:
 
     write_catalogue(articles, article_ids, popularity, embedding_ids,
                     embedding_vectors, out_dir)
+
+    bpr_rows, bpr_dropped = write_bpr_candidates(bpr, selected_set,
+                                                 article_ids, out_dir)
     interactions.to_csv(out_dir / "interactions.csv", index=False)
     customer_subset.to_csv(out_dir / "customers_subset.csv", index=False)
 
@@ -244,7 +340,12 @@ def main() -> None:
         "interactions_per_customer_mean":
             round(len(interactions) / max(len(selected), 1), 2),
         "customer_history_window": [MIN_PURCHASES, MAX_PURCHASES],
-        "selection_rule": "customer_id ascending among those in the window; no randomness",
+        "selection_rule": ("customer_id ascending among those in the purchase window "
+                           "that also have BPR candidates; no randomness"),
+        "interaction_dates_rebased": REBASE_INTERACTION_DATES,
+        "rebase_shift_days": int(shift.days),
+        "bpr_candidates_written": bpr_rows,
+        "bpr_candidates_dropped_outside_catalogue": bpr_dropped,
     }
     (out_dir / "fixtures_summary.json").write_text(json.dumps(summary, indent=2))
 
