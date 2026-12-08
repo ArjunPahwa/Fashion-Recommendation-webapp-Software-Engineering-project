@@ -11,20 +11,59 @@ and constraints stated here. Where this file and a suggestion conflict, this fil
 
 ## 1. Service boundaries (hard rule)
 
-Three processes, one database.
-
 - **Spring Boot** owns all decision logic: authentication, authorization, CRUD,
   the policy engine, recommendation orchestration, ranking, profile management,
   job scheduling, and explanation validation. It is the only service that talks
   to PostgreSQL.
-- **FastAPI** is a capability provider only. It returns embeddings, candidate
-  lists, scores, and generated text. **It makes no decisions**: no policy
-  evaluation, no ranking choices, no fallback selection, no validation verdicts.
-  It has no database access.
-- **React** talks only to Spring Boot. It never calls FastAPI or Ollama directly.
+- **Ollama** is a capability provider only. It returns generated text and
+  **makes no decisions**: whether an explanation is acceptable is decided by
+  the validator in Spring Boot, never by the model.
+- **React** talks only to Spring Boot. It never calls Ollama directly.
 
-If a feature seems to need decision logic in FastAPI, the design is wrong.
-Move the decision to Spring Boot and have FastAPI return the raw material.
+The rule behind all of this: no component outside Spring Boot decides
+anything. Anything else supplies raw material — embeddings, candidate lists,
+scores, text — and Spring Boot decides what to do with it. If a feature seems
+to need decision logic elsewhere, the design is wrong.
+
+### Why there is no FastAPI service
+
+The proposal specified a Python FastAPI service for model inference, visual
+retrieval and BPR. It is deliberately not built, decided on 2026-12-08.
+
+The research pipeline had already written its output to disk: ranked candidate
+lists per customer with scores, and the ViT-B/16 product embeddings. Candidate
+retrieval is therefore a lookup or an in-memory scan, not inference. A full
+brute-force scan of 4,982 products at 768 dimensions measures 2.29 ms at the
+median, which is well inside the 500 ms p95 budget and is the measurement that
+replaces FAISS as well.
+
+So the service would have held no model and made no decision: it would have
+read files and forwarded them over HTTP, adding a process to run, a network
+hop, and a failure mode, in exchange for nothing. The proposal's own section 6
+states the offline/online split that makes this the consistent choice — expensive
+work precomputed, requests only retrieve, apply policies and rank.
+
+What is lost, and is accepted: the orchestrator's timeout and partial-failure
+paths no longer have a real network boundary to fail at. They are still
+specified, implemented and tested, and BPR returning nothing for a customer the
+model never saw exercises the empty-source path with a genuine cause.
+
+### Candidate sources
+
+| Source | New account | Imported customer | Where it comes from |
+|---|---|---|---|
+| `POPULARITY` | yes | yes | `product.purchase_count`, migration V2 |
+| `VISUAL` | yes, once they interact | yes | computed live: profile vector against the in-memory product vectors |
+| `BPR` | no | yes | precomputed lists from the research pipeline |
+
+`VISUAL` has exactly one code path. Serving imported customers from the
+precomputed lists and new accounts from a live computation would be two
+implementations of one idea that could disagree, and the live path costs
+2.29 ms.
+
+`BPR` is empty for a customer the model was never trained on. That is the
+cold-start limitation of matrix factorisation, stated rather than engineered
+around; the orchestrator continues with the sources that did return.
 
 ## 2. Package structure (Spring Boot)
 

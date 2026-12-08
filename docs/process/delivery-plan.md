@@ -231,3 +231,89 @@ environment variable with **no default**, exactly as `app.jwt.secret` and the
 admin seeder already work: a missing value must be a startup failure, never a
 weak default. A shared demo password that silently exists is the kind of thing
 that survives into somewhere it should not.
+
+---
+
+## 9. Amendment — 2026-12-08 (day 5)
+
+Appended, like section 8, rather than edited above.
+
+Prompted by re-reading the approved proposal against what had been built. Two
+of its commitments had been cut without the proposal being consulted, and one
+of its components turned out to be unnecessary. All decisions below are the
+author's; the reasoning is recorded so the report does not have to reconstruct
+it.
+
+### The scheduler is restored
+
+Proposal section 5.3 lists workflow scheduling as part of "the main Category 3
+contribution", and section 10 states the drop order explicitly: policy
+preview, richer administrator screens and stretch items go first, "so that the
+policy engine, orchestration, scheduler core and recommendation pipeline are
+always complete".
+
+`delivery-plan.md` section 2 dropped the scheduler **first**, which inverts
+that order. Defensible under a fixed seven-day deadline; not defensible once
+the deadline moved. It is restored at 1.5 ideal days, which is implementation
+rather than design work: `docs/design/scheduler.md` already specifies ten
+states, the dependency rule, cycle detection, heartbeat recovery and 26 test
+cases.
+
+### There is no FastAPI service
+
+The proposal specified one for inference, visual retrieval and BPR. The
+research pipeline had already written ranked candidate lists and the ViT-B/16
+embeddings to disk, so retrieval is a lookup or an in-memory scan rather than
+inference, and a scan of all 4,982 products measures 2.29 ms at the median.
+The service would have read files and forwarded them over HTTP: a process, a
+hop and a failure mode in exchange for nothing. Recorded in `CLAUDE.md`
+section 1 with what is lost.
+
+This also settles FAISS, which the proposal lists in core scope. 2.29 ms
+against a 500 ms p95 budget is the measurement that makes an index
+unnecessary, rather than an assertion that it is.
+
+### Three candidate sources, and an honest cold start
+
+`POPULARITY` for everyone, `VISUAL` computed live for anyone with a profile,
+`BPR` by lookup for customers the model was trained on. A new account gets no
+BPR candidates at all, because matrix factorisation has no factors for a
+customer it never saw. That is stated as a limitation rather than engineered
+around, and it gives the orchestrator's empty-source path a real cause.
+
+`VISUAL` is computed live for everyone rather than read from the precomputed
+lists where they exist. One code path instead of two implementations of the
+same idea that could disagree.
+
+### Profiles
+
+Mean of the ViT embeddings of a customer's purchases, L2-normalised. Not
+recency-weighted: a decay constant would have to be justified and tuned, and
+there is no held-out signal here to tune it against.
+
+Recomputed on every new interaction. This restores incremental profile updates,
+which section 2 had cut, and costs roughly 0.25 ideal days — accepted because
+it is what makes the demonstration interactive: sign in, interact, watch the
+recommendations change.
+
+### Revised order
+
+| # | Item | Ideal days |
+|---|---|---:|
+| 1 | Customer and profile import, live recomputation | 0.75 |
+| 2 | BPR candidate import; the three sources | 0.75 |
+| 3 | Orchestrator — weighted RRF, rescale to [0,1] | 0.75 |
+| 4 | Recommendation endpoint, attribution rows | 0.50 |
+| 5 | Scheduler core | 1.50 |
+| 6 | React frontend — three views, sign-in | 1.00 |
+| 7 | Explanation validator, template fallback | 0.75 |
+| 8 | Latency measurement, README, retrospectives | 0.50 |
+| | **Total** | **6.50** |
+
+### Still open
+
+Whether the 2,000 imported customers appear in the research pipeline's BPR
+output. They were selected by purchase count, the pipeline selected its own;
+if the two sets do not overlap, the selection rule in
+`scripts/build_fixtures.py` changes to draw from customers that have BPR rows,
+so that every imported customer exercises all three sources.
