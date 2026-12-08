@@ -185,6 +185,31 @@ If something here looks necessary, raise it as a scope decision — do not add i
 - State the plan before writing code for anything beyond a trivial change.
 - Do not invent requirements. If a decision is missing here, ask; do not guess
   and proceed.
+- **The design decisions are the author's, not the assistant's.** This is an
+  assessed project and the author defends it orally, so a decision made
+  silently by an assistant is worse than no decision: it leaves the author
+  explaining reasoning they did not form. Before implementing, put the fork to
+  the author with the realistic options and what each costs, recommend one and
+  say why, and then build what they choose. Record the choice and its reason
+  in the increment log as theirs.
+  - This applies to anything a reader could reasonably ask "why did you do it
+    that way?" about: data modelling and schema changes, algorithms and
+    formulas, error semantics and status codes, security and credential
+    handling, what counts as valid input, library and format choices, and the
+    boundaries between components.
+  - It does not apply to mechanical work with one sensible answer — naming,
+    where a file goes, test structure, following a convention already in the
+    codebase. Asking about those wastes the author's attention, which is the
+    scarce resource.
+  - Direction is checked the same way. At the start of a piece of work, say
+    what it covers and what it leaves out, and before moving on to the next
+    one, say what comes next and why that order. If the plan in
+    `docs/process/delivery-plan.md` is about to be departed from, say so and
+    get agreement rather than quietly re-prioritising.
+  - When the author is not there to ask and the work cannot wait, take the
+    most defensible reading, say plainly at the top of the work which reading
+    was taken, and flag it for confirmation. Never present an assumption as
+    settled.
 - Do not add dependencies without being asked.
 - Do not write code that violates section 1 or section 3, even if asked to in
   passing — point out the conflict instead.

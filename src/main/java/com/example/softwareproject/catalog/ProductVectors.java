@@ -1,7 +1,13 @@
 package com.example.softwareproject.catalog;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -21,27 +27,96 @@ import java.util.Optional;
  */
 public final class ProductVectors {
 
+    public static final int DIMENSIONS = 768;
+
+    private final List<String> ids;
+    private final Map<String, Integer> rowById;
+    private final float[][] vectors;
+
+    private ProductVectors(List<String> ids, Map<String, Integer> rowById, float[][] vectors) {
+        this.ids = ids;
+        this.rowById = rowById;
+        this.vectors = vectors;
+    }
+
+    /**
+     * Reads rows x 768 little-endian float32 and ties each row to the id at
+     * the same position.
+     *
+     * Every failure here is an IllegalStateException naming the file, because
+     * each one means the fixtures are inconsistent and the application must
+     * not start with a catalogue whose vectors belong to different products.
+     */
     public static ProductVectors load(List<String> productIds, Path vectorFile) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (!Files.exists(vectorFile)) {
+            throw new IllegalStateException(
+                    "Vector file " + vectorFile + " does not exist; "
+                            + "run scripts/build_fixtures.py");
+        }
+
+        Map<String, Integer> rowById = new HashMap<>(productIds.size() * 2);
+        for (int row = 0; row < productIds.size(); row++) {
+            Integer previous = rowById.put(productIds.get(row), row);
+            if (previous != null) {
+                throw new IllegalStateException(
+                        "Product " + productIds.get(row) + " appears at rows "
+                                + previous + " and " + row + " of the catalogue; "
+                                + "one of them would shadow the other's vector");
+            }
+        }
+
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(vectorFile);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read " + vectorFile, e);
+        }
+
+        long bytesPerVector = (long) DIMENSIONS * Float.BYTES;
+        long expected = productIds.size() * bytesPerVector;
+        if (bytes.length != expected) {
+            throw new IllegalStateException(
+                    vectorFile.getFileName() + " holds " + bytes.length + " bytes, but "
+                            + productIds.size() + " products at " + DIMENSIONS
+                            + " dimensions need " + expected
+                            + ". The catalogue and the vectors were built from different runs");
+        }
+
+        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        float[][] vectors = new float[productIds.size()][];
+        for (int row = 0; row < productIds.size(); row++) {
+            float[] vector = new float[DIMENSIONS];
+            for (int dimension = 0; dimension < DIMENSIONS; dimension++) {
+                vector[dimension] = buffer.getFloat();
+            }
+            vectors[row] = vector;
+        }
+
+        return new ProductVectors(List.copyOf(productIds), Map.copyOf(rowById), vectors);
     }
 
     public int size() {
-        throw new UnsupportedOperationException("not implemented yet");
+        return vectors.length;
     }
 
     public int dimensions() {
-        throw new UnsupportedOperationException("not implemented yet");
+        return DIMENSIONS;
     }
 
     public List<String> ids() {
-        throw new UnsupportedOperationException("not implemented yet");
+        return ids;
     }
 
+    /**
+     * The vector at a row. Used by the brute-force scan, which walks every row
+     * once and has no use for a map lookup per product.
+     */
     public float[] vectorAt(int row) {
-        throw new UnsupportedOperationException("not implemented yet");
+        return vectors[row];
     }
 
     public Optional<float[]> vectorFor(String productId) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Integer row = rowById.get(productId);
+        return row == null ? Optional.empty() : Optional.of(vectors[row]);
     }
 }

@@ -2,6 +2,8 @@ package com.example.softwareproject.common;
 
 import com.example.softwareproject.customer.DuplicateEmailException;
 import com.example.softwareproject.customer.InvalidCredentialsException;
+import com.example.softwareproject.catalog.CatalogImportException;
+import com.example.softwareproject.catalog.ProductNotFoundException;
 import com.example.softwareproject.policy.DuplicatePolicyException;
 import com.example.softwareproject.policy.PolicyNotFoundException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -32,6 +34,22 @@ public class ApiExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ApiError> invalidCredentials(InvalidCredentialsException exception) {
         return error(HttpStatus.UNAUTHORIZED, "invalid_credentials",
+                exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(ProductNotFoundException.class)
+    ResponseEntity<ApiError> productNotFound(ProductNotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "product_not_found", exception.getMessage(), Map.of());
+    }
+
+    /**
+     * 500, because missing or inconsistent fixtures are a fault on this side
+     * rather than anything the caller did. The message names the file, which
+     * is the only actionable thing an operator can be given.
+     */
+    @ExceptionHandler(CatalogImportException.class)
+    ResponseEntity<ApiError> catalogImportFailed(CatalogImportException exception) {
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "catalog_import_failed",
                 exception.getMessage(), Map.of());
     }
 
