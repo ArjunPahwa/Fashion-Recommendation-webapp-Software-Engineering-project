@@ -4,6 +4,7 @@ import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.policy.Candidate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -38,6 +39,22 @@ public class PopularityCandidateSource implements CandidateSource {
 
     @Override
     public List<SourceCandidate> retrieve(RetrievalRequest request) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (request.limit() <= 0) {
+            return List.of();
+        }
+        List<CatalogQueries.PopularProduct> popular =
+                catalogue.mostPurchased(request.limit());
+
+        List<SourceCandidate> candidates = new ArrayList<>(popular.size());
+        for (int position = 0; position < popular.size(); position++) {
+            CatalogQueries.PopularProduct product = popular.get(position);
+            // The score is the raw purchase count, which is unbounded and not
+            // comparable with a cosine or a BPR score. That is precisely why
+            // the fusion works on rank; the score travels so that
+            // candidate.source_score is available to policies.
+            candidates.add(new SourceCandidate(
+                    product.id(), position + 1, product.purchaseCount()));
+        }
+        return List.copyOf(candidates);
     }
 }

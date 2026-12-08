@@ -16,6 +16,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -60,11 +61,13 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void reset() throws IOException {
+        jdbc.update("DELETE FROM bpr_candidate");
         jdbc.update("DELETE FROM interaction");
         jdbc.update("DELETE FROM customer_profile");
         jdbc.update("DELETE FROM customer WHERE source_customer_id IS NOT NULL");
         jdbc.update("DELETE FROM product");
         Files.createDirectories(FIXTURES);
+        Files.deleteIfExists(FIXTURES.resolve("bpr_candidates.csv"));
         writeCatalogue();
         catalogImporter.importFrom(FIXTURES);
     }
@@ -101,6 +104,70 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
                                 {"email":"%s","password":"a-sufficiently-long-password"}
                                 """.formatted(imported.getEmail())))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("BPR candidate lists are imported against the application's own key")
+    void bprCandidatesAreImported() throws IOException {
+        writeCustomers();
+        write("bpr_candidates.csv", """
+                customer_id,article_id,rank,score
+                %s,p1,1,2.77
+                %s,p2,2,1.40
+                %s,p2,1,0.98
+                """.formatted(SOURCE_ONE, SOURCE_ONE, SOURCE_TWO));
+
+        CustomerImporter.ImportSummary summary = customerImporter.importFrom(FIXTURES);
+
+        assertEquals(3, summary.bprCandidatesWritten());
+        UUID one = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getId();
+        assertEquals(2, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM bpr_candidate WHERE customer_id = ?", Integer.class, one));
+        assertEquals("p1", jdbc.queryForObject(
+                "SELECT product_id FROM bpr_candidate WHERE customer_id = ? AND source_rank = 1",
+                String.class, one));
+    }
+
+    @Test
+    @DisplayName("A candidate for a product outside the catalogue is dropped")
+    void bprCandidatesForUnknownProductsAreDropped() throws IOException {
+        // The research pipeline selected 5,000 articles; 18 of them have no
+        // embedding and are not imported, so a few of its recommendations
+        // point at products this application does not hold.
+        writeCustomers();
+        write("bpr_candidates.csv", """
+                customer_id,article_id,rank,score
+                %s,p1,1,2.77
+                %s,withdrawn,2,1.40
+                """.formatted(SOURCE_ONE, SOURCE_ONE));
+
+        assertEquals(1, customerImporter.importFrom(FIXTURES).bprCandidatesWritten());
+    }
+
+    @Test
+    @DisplayName("A missing BPR file is not an error")
+    void bprFileIsOptional() throws IOException {
+        // The BPR source is allowed to return nothing; that is the normal
+        // state for every account registered through the application.
+        writeCustomers();
+
+        assertEquals(0, customerImporter.importFrom(FIXTURES).bprCandidatesWritten());
+    }
+
+    @Test
+    @DisplayName("Importing twice does not duplicate BPR candidates")
+    void bprImportIsIdempotent() throws IOException {
+        writeCustomers();
+        write("bpr_candidates.csv", """
+                customer_id,article_id,rank,score
+                %s,p1,1,2.77
+                """.formatted(SOURCE_ONE));
+
+        customerImporter.importFrom(FIXTURES);
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(1, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM bpr_candidate", Integer.class));
     }
 
     @Test

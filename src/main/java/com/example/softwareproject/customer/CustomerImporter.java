@@ -45,6 +45,7 @@ public class CustomerImporter {
 
     private static final String CUSTOMERS_FILE = "customers_subset.csv";
     private static final String INTERACTIONS_FILE = "interactions.csv";
+    private static final String BPR_FILE = "bpr_candidates.csv";
 
     private final CustomerRepository customers;
     private final CustomerProfileRepository profiles;
@@ -116,6 +117,7 @@ public class CustomerImporter {
 
         int interactionsWritten = writeInteractions(imported, history.byCustomer());
         int profilesWritten = writeProfiles(imported, history.byCustomer());
+        int bprWritten = writeBprCandidates(directory, imported);
 
         log.info("Imported {} customers, {} interactions, {} profiles from {}; "
                         + "{} interactions skipped for products not in the catalogue",
@@ -123,7 +125,7 @@ public class CustomerImporter {
                 history.skipped());
 
         return new ImportSummary(imported.size(), interactionsWritten, profilesWritten,
-                history.skipped());
+                history.skipped(), bprWritten);
     }
 
     // ------------------------------------------------------------------ parts
@@ -288,6 +290,59 @@ public class CustomerImporter {
         return rows;
     }
 
+    /**
+     * Loads the precomputed BPR candidate lists, resolving the dataset's
+     * customer identifier to this application's key.
+     *
+     * The file is optional. A missing one means the BPR source returns
+     * nothing, which the system already treats as normal — it is the state of
+     * every account registered through the application. Failing a whole
+     * import over a source that is allowed to be empty would be a stricter
+     * rule than the design applies anywhere else.
+     */
+    private int writeBprCandidates(Path directory, List<Customer> imported) {
+        Path file = directory.resolve(BPR_FILE);
+        if (!Files.exists(file)) {
+            log.info("No {} present; the BPR source will return nothing", BPR_FILE);
+            return 0;
+        }
+
+        Map<String, UUID> bySourceId = new LinkedHashMap<>();
+        for (Customer customer : imported) {
+            bySourceId.put(customer.getSourceCustomerId(), customer.getId());
+        }
+        Set<String> known = new HashSet<>(
+                jdbc.queryForList("SELECT id FROM product", String.class));
+
+        for (UUID id : bySourceId.values()) {
+            jdbc.update("DELETE FROM bpr_candidate WHERE customer_id = ?", id);
+        }
+
+        List<Object[]> rows = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String[] row : readCsv(file, "customer_id", "article_id", "rank", "score")) {
+            UUID customerId = bySourceId.get(row[0]);
+            if (customerId == null || !known.contains(row[1])) {
+                continue;
+            }
+            // (customer, product) is the primary key and (customer, rank) is
+            // unique, so one duplicate row in the fixture would fail the
+            // whole batch. Dropping the later occurrence keeps a re-run of
+            // the pipeline from breaking an import.
+            if (!seen.add(customerId + "|" + row[1])) {
+                continue;
+            }
+            rows.add(new Object[]{customerId, row[1], Integer.parseInt(row[2]),
+                    Double.parseDouble(row[3])});
+        }
+
+        jdbc.batchUpdate("""
+                INSERT INTO bpr_candidate (customer_id, product_id, source_rank, score)
+                VALUES (?, ?, ?, ?)
+                """, rows);
+        return rows.size();
+    }
+
     private static void requireFile(Path file) {
         if (!Files.exists(file)) {
             throw new IllegalStateException(
@@ -306,6 +361,6 @@ public class CustomerImporter {
 
     public record ImportSummary(
             int customersWritten, int interactionsWritten, int profilesWritten,
-            int interactionsSkipped) {
+            int interactionsSkipped, int bprCandidatesWritten) {
     }
 }
