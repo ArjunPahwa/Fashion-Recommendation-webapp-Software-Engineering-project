@@ -192,6 +192,14 @@ public class PolicyStore {
     }
 
     /**
+     * Not implemented yet: the tests in PolicyAdminApiTest come first.
+     */
+    @Transactional
+    public StoredPolicy setEnabled(String policyId, boolean enabled, int expectedVersion) {
+        throw new UnsupportedOperationException("S-29 toggle not implemented");
+    }
+
+    /**
      * Every stored policy, enabled or not, usable or not, ordered by id.
      *
      * A policy that cannot be used is listed with its violations rather than

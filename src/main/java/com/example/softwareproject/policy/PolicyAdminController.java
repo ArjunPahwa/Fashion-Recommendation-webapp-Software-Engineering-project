@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -69,6 +70,20 @@ public class PolicyAdminController {
         return outcome.ok()
                 ? ResponseEntity.ok(PolicyResponse.from(outcome.stored()))
                 : rejected(outcome);
+    }
+
+    /**
+     * Turning a policy on or off, without touching anything else about it.
+     *
+     * Not a PUT: the list the administrator is looking at carries no
+     * definition, so it has nothing to put. Story S-29.
+     */
+    @PatchMapping("/{id}/enabled")
+    public PolicyResponse setEnabled(
+            @PathVariable String id, @Valid @RequestBody PolicyEnabledRequest request) {
+
+        return PolicyResponse.from(
+                store.setEnabled(id, request.enabled(), request.version()));
     }
 
     /** 400 with every violation; see PolicyRejection for why it is its own body. */
