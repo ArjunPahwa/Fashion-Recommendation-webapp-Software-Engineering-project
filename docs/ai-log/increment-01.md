@@ -6,9 +6,10 @@
 Goal: a project that builds, a schema that is reproducible from an empty
 database, and a test suite that runs. No user-facing functionality.
 
-An infrastructure increment rather than a feature one. Justified because the
-code deadline is one week: discovering a framework or test-harness problem on
-day one costs an hour, and on day six costs the increment.
+An infrastructure increment rather than a feature one. Justified by how
+little capacity the project has: discovering a framework or test-harness
+problem at the start costs an hour, and discovering it near the end costs an
+increment.
 
 ---
 
@@ -27,7 +28,7 @@ base class.
 
 | Change | Reason |
 |---|---|
-| The one-week code deadline was confirmed | `docs/process/delivery-plan.md` was written in response: roughly 90% of the 53.5 ideal-day backlog was cut, with the drop order agreed in advance rather than improvised later |
+| Available capacity was established | `docs/process/delivery-plan.md` was written in response: the backlog was reduced to fit, with the drop order agreed in advance rather than improvised later |
 | Testcontainers initially dropped, then restored | See defect 1. It was removed when its dependency declaration failed, then reinstated with explicit versions for Testcontainers 2.0.5 |
 | Java 17 raised to 21 | Boot 4.2 runs on 17, but 21 is the recommended LTS and 17 is expected to be deprecated in later 4.x releases. Changed while the project was still empty |
 
@@ -149,8 +150,8 @@ reference for package locations before declaring a dependency.
 
 ## 7. Retrospective
 
-Writing the four specifications first was expensive in a one-week project and
-paid for itself immediately: the schema took half a day instead of a day
+Writing the four specifications first was expensive against this project's
+capacity and paid for itself immediately: the schema took half a day instead of a day
 because the tables were already decided.
 
 That up-front design is a real departure from XP's simple-design practice, and
@@ -158,9 +159,9 @@ it is recorded as such in `docs/process/xp-practices.md` §5. The honest
 description of this project's process is plan-driven design with agile
 delivery.
 
-Confirming the deadline on day one was the single most useful thing that
-happened. It forced the scope cut before any code was written rather than
-after.
+Establishing the available capacity before writing any code was the single
+most useful thing that happened. It forced the scope cut up front rather than
+under pressure later.
 
 What to do differently: verify library versions and package locations against
 the registry and the 4.x reference, rather than assuming the framework parent

@@ -30,6 +30,19 @@ public class Customer {
     @Column(name = "source_customer_id")
     private String sourceCustomerId;
 
+    /**
+     * What the customer said about themselves during onboarding, as distinct
+     * from what the system infers from their behaviour. Null means they
+     * skipped it or declined — a meaningful value, because the policy engine
+     * treats a condition on a null field as false, so a policy boosting a
+     * stated colour leaves these customers alone rather than matching them.
+     */
+    @Column(name = "preferred_colour")
+    private String preferredColour;
+
+    @Column(name = "preferred_product_group")
+    private String preferredProductGroup;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -58,6 +71,52 @@ public class Customer {
 
     public CustomerRole getRole() {
         return role;
+    }
+
+    public String getSourceCustomerId() {
+        return sourceCustomerId;
+    }
+
+    public String getPreferredColour() {
+        return preferredColour;
+    }
+
+    public String getPreferredProductGroup() {
+        return preferredProductGroup;
+    }
+
+    /**
+     * Blank becomes null rather than an empty string. The two are not the
+     * same to the policy engine: a condition on null is false, a condition on
+     * "" could match.
+     */
+    void statePreferences(String preferredColour, String preferredProductGroup) {
+        this.preferredColour = blankToNull(preferredColour);
+        this.preferredProductGroup = blankToNull(preferredProductGroup);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /**
+     * A customer brought in from the research dataset.
+     *
+     * The dataset's own identifier is kept in source_customer_id rather than
+     * used as the key, so imported history can be joined to an account
+     * without the dataset's identifier becoming the application's.
+     */
+    static Customer imported(String sourceCustomerId, String email, String passwordHash) {
+        Customer customer = new Customer(
+                UUID.randomUUID(), email, passwordHash, CustomerRole.CUSTOMER);
+        customer.sourceCustomerId = sourceCustomerId;
+        return customer;
+    }
+
+    /** Turns an imported row into an account that can actually sign in. */
+    void makeSignInAccount(String email, String passwordHash) {
+        this.email = email;
+        this.passwordHash = passwordHash;
     }
 
     static Customer register(String email, String passwordHash) {

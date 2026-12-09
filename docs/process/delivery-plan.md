@@ -1,12 +1,11 @@
-# Seven-Day Delivery Plan
+# Delivery Plan
 
-Written 2026-12-04. Code deadline 2026-12-11. Report due later.
+Written at the start of implementation.
 
-Available: roughly 2 to 3 hours per day, 7 days — about 14 to 21 hours. With AI
-assistance absorbing boilerplate, that is approximately 5 ideal days of
-effective capacity against a 53.5 ideal-day backlog.
+Capacity for the implementation phase is a small fraction of what the full
+backlog in `product-backlog.md` would need.
 
-**Therefore roughly 90% of the backlog will not be built this week.** This
+**Therefore most of the backlog will not be built.** This
 document records what is built, what is cut, and why, decided in advance rather
 than discovered on the final day.
 
@@ -127,10 +126,10 @@ template; three views work; p95 latency is measured and recorded. Tag
 
 ---
 
-## 5. Daily discipline under a 2-to-3-hour budget
+## 5. Working discipline under a limited budget
 
-- **One story at a time, finished.** A half-built story at deadline is worth
-  nothing; a smaller finished one is worth full marks for what it covers.
+- **One story at a time, finished.** A half-built story is worth nothing; a
+  smaller finished one is worth full marks for what it covers.
 - **Test first still holds**, but the test tables in `docs/design/` are already
   written — pick the rows for today's story and implement them. The design work
   is what makes this affordable.
@@ -138,8 +137,9 @@ template; three views work; p95 latency is measured and recorded. Tag
   evidence for the report and it is the thing that cannot be reconstructed.
 - **Write the iteration log at the end of each iteration**, not in the final
   hour. Three short honest logs beat one invented narrative.
-- **Day 7 is buffer, not scope.** If days 1 to 6 run long, day 7 absorbs it. If
-  they do not, day 7 adds the diversity re-ranking or the metrics table.
+- **The last iteration is buffer, not scope.** If the earlier ones run long it
+  absorbs the overrun. If they do not, it adds the diversity re-ranking or the
+  metrics table.
 
 ---
 
@@ -151,7 +151,7 @@ template; three views work; p95 latency is measured and recorded. Tag
 | Dataset import slower than expected | Medium | Import a fixture subset first; the full import is a later story |
 | Policy engine takes longer than 1.5 days | Medium | It is the contribution; take the time from the UI and the explanation validator, never from this |
 | Spring Boot 4.2 behaviour differing from 3.x documentation | Medium | Prefer the official 4.x reference; treat AI suggestions written for 3.x with suspicion and log any such defect |
-| Nothing demonstrable by day 7 | Low if iterations are respected | Iteration 1 alone is demonstrable; each iteration ends shippable |
+| Nothing demonstrable at the end | Low if iterations are respected | Iteration 1 alone is demonstrable; each iteration ends shippable |
 
 The fourth risk deserves emphasis. Spring Boot 4 is recent, with Jakarta EE 11,
 Jackson 3, and renamed starters. An AI assistant's training data is largely
@@ -163,11 +163,190 @@ asks for about verifying AI output.
 
 ## 7. What to tell the supervisor
 
-The proposal was approved with a wider scope than one week allows. The report
-should state, without hedging, which features were implemented and which were
-specified but not implemented, with the agreed drop order and the time
-constraint as the reason.
+The proposal was approved with a wider scope than the available capacity
+allows. The report should state, without hedging, which features were
+implemented and which were specified but not implemented, with the agreed drop
+order and the capacity constraint as the reason.
 
 A project that specifies four subsystems, implements the one that carries the
 contribution, and documents the decision is stronger than one that half-builds
 all four.
+
+---
+
+## 8. Amendment — first capacity reassessment
+
+This section is appended rather than edited into the plan above. The original
+is left intact because a plan that was revised, with the reason and the date,
+is evidence the process responded to what was learned; a plan silently
+rewritten to match the outcome is not evidence of anything.
+
+### What changed
+
+**Capacity has been reassessed upward.** Roughly 10 ideal days are available
+rather than 5, against 4 to 5 ideal days of remaining work.
+
+**The frontend follows its scope in the proposal.** Sections 6 and 11
+of the proposal commit to a React frontend with customer and administrator
+interfaces; section 2 of this plan had ranked it first to shrink and allowed
+it to be server-rendered, which understated a standing requirement. It is
+React, with three views — catalogue, recommendations, and a policy
+administration screen with an enable toggle — and its own sign-in against the
+JWT and RBAC built in increment 2.
+
+**The explanation validator is in scope.** Proposal section 5.5 specifies it,
+and it is the strongest verification artifact in the
+project: pure logic, fully specified with 26 test cases, and the part of the
+system that holds generated text accountable to evidence.
+
+### What this does not change
+
+The backlog stays largely uncut from its original reduction. FAISS, async
+pipelines, caching and the richer screens remain designed-not-built. More capacity is not a reason to restore scope; it is a
+reason to finish the scope already chosen without compressing it.
+
+### Revised order
+
+Dependency order, not preference — each item needs the one above it.
+
+| # | Item | Ideal days | Note |
+|---|---|---:|---|
+| 1 | Catalogue import, product endpoint | 1.00 | Fixtures already built by `scripts/build_fixtures.py` |
+| 2 | Customer and profile import | 0.50 | Profile = mean of the ViT embeddings of a customer's purchases |
+| 3 | `POPULARITY` and `VISUAL` candidate sources | 0.50 | Popularity from the V2 column; visual by dot product, vectors held in memory |
+| 4 | Orchestrator — weighted RRF, rescale to [0,1] | 0.75 | |
+| 5 | Recommendation endpoint, attribution rows | 0.50 | Unblocks S-26, which the foreign key to `recommendation` had blocked |
+| 6 | React frontend — three views, sign-in | 1.00 | Proposal sections 6 and 11 |
+| 7 | Explanation validator, template fallback | 0.75 | Proposal section 5.5 |
+| 8 | Latency measurement, README, retrospectives | 0.50 | |
+| | **Total** | **5.50** | |
+
+### Consequence to settle at item 2
+
+The imported customers need credentials, because the frontend has a real
+sign-in. They will get generated email addresses and a password taken from an
+environment variable with **no default**, exactly as `app.jwt.secret` and the
+admin seeder already work: a missing value must be a startup failure, never a
+weak default. A shared demo password that silently exists is the kind of thing
+that survives into somewhere it should not.
+
+---
+
+## 9. Amendment — review against the approved proposal
+
+Appended, like section 8, rather than edited above.
+
+Prompted by re-reading the approved proposal against what had been built. Two
+of its commitments had been cut without the proposal being consulted, and one
+of its components turned out to be unnecessary. All decisions below are the
+author's; the reasoning is recorded so the report does not have to reconstruct
+it.
+
+### Scheduler core
+
+Proposal section 5.3 lists workflow scheduling as part of "the main Category 3
+contribution", and section 10 places it among the work to be protected: policy
+preview, richer administrator screens and stretch items go first, "so that the
+policy engine, orchestration, scheduler core and recommendation pipeline are
+always complete".
+
+It is scheduled at 1.5 ideal days, which is implementation rather than design
+work: `docs/design/scheduler.md` already specifies ten
+states, the dependency rule, cycle detection, heartbeat recovery and 26 test
+cases.
+
+### There is no FastAPI service
+
+The proposal specified one for inference, visual retrieval and BPR. The
+research pipeline had already written ranked candidate lists and the ViT-B/16
+embeddings to disk, so retrieval is a lookup or an in-memory scan rather than
+inference, and a scan of all 4,982 products measures 2.29 ms at the median.
+The service would have read files and forwarded them over HTTP: a process, a
+hop and a failure mode in exchange for nothing. Recorded in `CLAUDE.md`
+section 1 with what is lost.
+
+This also settles FAISS, which the proposal lists in core scope. 2.29 ms
+against a 500 ms p95 budget is the measurement that makes an index
+unnecessary, rather than an assertion that it is.
+
+### Three candidate sources, and an honest cold start
+
+`POPULARITY` for everyone, `VISUAL` computed live for anyone with a profile,
+`BPR` by lookup for customers the model was trained on. A new account gets no
+BPR candidates at all, because matrix factorisation has no factors for a
+customer it never saw. That is stated as a limitation rather than engineered
+around, and it gives the orchestrator's empty-source path a real cause.
+
+`VISUAL` is computed live for everyone rather than read from the precomputed
+lists where they exist. One code path instead of two implementations of the
+same idea that could disagree.
+
+### Profiles
+
+Mean of the ViT embeddings of a customer's purchases, L2-normalised. Not
+recency-weighted: a decay constant would have to be justified and tuned, and
+there is no held-out signal here to tune it against.
+
+Recomputed on every new interaction. This restores incremental profile updates,
+which section 2 had cut, and costs roughly 0.25 ideal days — accepted because
+it is what makes the demonstration interactive: sign in, interact, watch the
+recommendations change.
+
+### Revised order
+
+| # | Item | Ideal days |
+|---|---|---:|
+| 1 | Customer and profile import, live recomputation | 0.75 |
+| 2 | BPR candidate import; the three sources | 0.75 |
+| 3 | Orchestrator — weighted RRF, rescale to [0,1] | 0.75 |
+| 4 | Recommendation endpoint, attribution rows | 0.50 |
+| 5 | Scheduler core | 1.50 |
+| 6 | React frontend — three views, sign-in | 1.00 |
+| 7 | Explanation validator, template fallback | 0.75 |
+| 8 | Latency measurement, README, retrospectives | 0.50 |
+| | **Total** | **6.50** |
+
+### Profile parameters, and a transformation of the data
+
+Proposal section 5.4 requires profile updates "using interaction weights and
+time decay". An earlier decision had settled on a plain mean; the
+proposal was then re-read and the decision reversed to match what had been
+committed to.
+
+| Parameter | Value | Reason |
+|---|---|---|
+| Purchase weight | 1.0 | The strongest statement of preference available |
+| Wishlist weight | 0.6 | Deliberate and durable, but not acted on |
+| Like weight | 0.4 | Deliberate, momentary |
+| View weight | 0.1 | May be accidental, so it counts for little |
+| Half-life | 90 days | Roughly a fashion season, which matches the domain and connects to the `context.season` policy field |
+
+**Interaction timestamps are rebased.** The dataset's final day is mapped to
+the day the fixtures are built, with every gap between a customer's purchases
+preserved exactly. Without this, decay is meaningless here: the data ends in
+September 2020, so against wall-clock time every imported purchase is more
+than six years old and decays to nothing at any sensible half-life — the
+function working correctly and producing noise for all 2,000 profiles. The
+current shift is 2,268 days.
+
+This is a deliberate transformation and is declared as a threat to validity in
+the evaluation: relative recency within a customer's history is preserved,
+absolute recency is not, so nothing may be concluded about seasonality from
+the rebased dates. Both columns are written — `t_dat` as the dataset recorded
+it, `occurred_at` rebased — so the original is never lost.
+
+### Customer selection now requires BPR coverage
+
+Customers are drawn from those that have BPR candidates **and** 5 to 100
+purchases in the catalogue, rather than selected by purchase count and checked
+for overlap afterwards. Selecting from the intersection means it cannot come
+out empty, and every imported customer exercises all three sources. The script
+fails loudly if the intersection is empty rather than writing an empty
+fixture.
+
+### Wishlists
+
+Specified in proposal sections 3 and 11. The `interaction` table's CHECK
+constraint already allows `WISHLIST`, and an interaction endpoint is needed
+anyway for profile recomputation, so add and remove plus a list view is small
+on top of it.

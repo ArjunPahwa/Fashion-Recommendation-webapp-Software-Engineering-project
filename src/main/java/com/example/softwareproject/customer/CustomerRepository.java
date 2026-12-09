@@ -12,4 +12,6 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
     Optional<Customer> findByEmailIgnoreCase(String email);
 
     boolean existsByRole(CustomerRole role);
+
+    Optional<Customer> findBySourceCustomerId(String sourceCustomerId);
 }

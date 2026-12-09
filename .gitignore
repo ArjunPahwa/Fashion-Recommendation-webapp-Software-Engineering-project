@@ -32,7 +32,13 @@ build/
 ### VS Code ###
 .vscode/
 
-.idea/
-*.zip
-
+### Dataset and research artifacts — never committed ###
+# The H&M dataset is licensed for non-commercial, academic use and must not be
+# redistributed (CLAUDE.md section 6). The research artifacts derived from it
+# are covered by the same restriction. Everything under data/ is regenerated
+# locally; see scripts/build_fixtures.py.
 data/
+*.csv
+*.npz
+*.npy
+*.zip

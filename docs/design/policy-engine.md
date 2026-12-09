@@ -43,9 +43,37 @@ conditions reference a namespace unavailable in its scope.
 
 ## 3. Rule representation
 
-Stored as `jsonb`. Validated against a fixed JSON Schema on write and again on
-load. Invalid policies are rejected on write and, if found on load, are skipped
-with an error-level log entry — never partially applied.
+Stored as `jsonb`. Validation happens in two stages, in Java, with a clean
+division of responsibility:
+
+| Stage | Class | Question it answers | Example rejection |
+|---|---|---|---|
+| Structural | `PolicyDefinitionCodec` | Is this the definition language at all? | nested group, unknown field name, unknown operator, unknown key, malformed JSON |
+| Semantic | `PolicyValidator` | Is this a sensible, legal policy? | `EXISTS` carrying a value, negative `BOOST`, action illegal for scope, field outside the scope's namespaces |
+
+Both run on write and again on load. Invalid policies are rejected on write
+and, if found on load, are skipped with an error-level log entry — never
+partially applied. `PolicyDefinitionCodec.read` reports every problem as a
+`PolicyViolation` and never throws, because a policy that fails to parse must
+be *skipped*, which is impossible if the failure arrives as an exception out of
+a mapping layer.
+
+An earlier draft of this section specified a JSON Schema document. That was
+dropped during increment 3, for two reasons recorded here rather than silently:
+a schema can constrain the shape of the JSON but cannot express the rules that
+actually matter — operator/type compatibility against the field registry,
+scope/namespace compatibility, scope/action compatibility — so the semantic
+validator was needed regardless and the schema would have been a second,
+partially redundant definition of the format to keep in step. And an unknown
+field name must be refused against the *live* `ConditionField` registry, so
+that adding a field is one code change; a schema would duplicate the list and
+could drift from it. One owner per rule.
+
+Each stage is deliberately narrow. The codec checks shape, not sense, so
+`EXISTS` carrying a value parses cleanly and is then rejected by the validator
+as `condition.value.forbidden`. Nesting is the mirror case: `ConditionGroup`
+holds a flat `List<Condition>`, so a nested group cannot be represented in Java
+at all and can only be refused while reading JSON.
 
 ```json
 {
@@ -110,10 +138,22 @@ nesting can be expressed as two policies.
 
 A leaf condition is `{ "field": ..., "op": ..., "value": ... }`.
 
+A group holds exactly one of `all` or `any` — never both, never neither — over
+a flat list of leaf conditions. **An empty condition group matches nothing, not
+everything.** Ordinary logic makes `ALL` over an empty set vacuously true, which
+would make a rule with no conditions apply to every candidate; a rule with no
+conditions is almost certainly an authoring mistake, and the safe reading of a
+mistake is "has no effect" rather than "affects everything". Emptiness is a
+semantic question, so the codec parses an empty group without complaint and
+`PolicyValidator` reports it as `when.empty`.
+
 ### 3.2 Field registry (closed set)
 
-Each field has a declared type. The schema validator checks operator/type
-compatibility, so `product.available GT 5` is rejected at write time.
+Each field has a declared type, declared on the enum constant rather than
+parsed out of the wire name. `PolicyValidator` checks operator/type
+compatibility against it, so `product.available GT 5` is rejected at write
+time. A field is written to JSON by its wire name, never by its Java constant
+name, so renaming a constant cannot invalidate stored policies.
 
 | Field | Type |
 |---|---|
@@ -121,6 +161,8 @@ compatibility, so `product.available GT 5` is rejected at write time.
 | `user.days_since_last_purchase` | NUMBER |
 | `user.top_product_group` | STRING |
 | `user.is_new` | BOOLEAN |
+| `user.preferred_colour` | STRING |
+| `user.preferred_product_group` | STRING |
 | `context.season` | ENUM (SPRING, SUMMER, AUTUMN, WINTER) |
 | `context.request_type` | ENUM (HOMEPAGE, SIMILAR_ITEM, WISHLIST) |
 | `product.product_group` | STRING |
@@ -134,8 +176,41 @@ compatibility, so `product.available GT 5` is rejected at write time.
 | `candidate.source_rank` | NUMBER |
 | `candidate.source_score` | NUMBER |
 
-Adding a field is a code change plus a registry entry plus a test. It is not
-configuration. This is the boundary that keeps the engine safe.
+Eighteen fields. Adding one is a code change plus a registry entry plus a
+test. It is not configuration. This is the boundary that keeps the engine
+safe, and `ContextFieldTest` asserts the count so that the registry and this
+table cannot drift apart again — defect 8 was exactly that, a registry with
+fourteen entries against a specification that named sixteen, which no test
+caught because no test used the missing two.
+
+**Stated preferences, and why they are policy fields rather than ranking
+input.** `user.preferred_colour` and `user.preferred_product_group` hold what
+a customer said about themselves during onboarding, as distinct from the four
+fields above them, which are all derived from what they did. They are STRING
+rather than ENUM: the values come from the catalogue's own colour and product
+group vocabulary, which the dataset defines and which no enum here should
+duplicate.
+
+A stated preference cannot feed the visual source — a colour is not an
+embedding — so the alternative was to apply it directly in the ranking code.
+That would put a recommendation decision outside the policy engine, which
+section 1 of `CLAUDE.md` exists to prevent. As a policy field it is an
+administrator's choice how much a stated colour preference is worth, changed
+without a deployment, which is the configurability this project is about:
+
+```json
+{
+  "when": { "all": [
+    { "field": "product.colour_group", "op": "EQ", "value": "Black" },
+    { "field": "user.preferred_colour", "op": "EQ", "value": "Black" }
+  ]},
+  "then": { "action": "BOOST", "value": 0.15 }
+}
+```
+
+A null preference — a customer who skipped onboarding — makes the condition
+false under the rule in section 3.5, so the policy has no effect on them
+rather than matching everything.
 
 ### 3.3 Operators
 
@@ -157,7 +232,8 @@ configuration. This is the boundary that keeps the engine safe.
 | `CAP_PER_CATEGORY` | HARD | integer `>= 1` |
 
 `PENALIZE` takes a positive magnitude and subtracts it. A negative `BOOST` is
-rejected by the schema — two ways to express one thing invites inconsistency.
+rejected by `PolicyValidator` — two ways to express one thing invites
+inconsistency.
 
 ### 3.5 No code execution
 
@@ -379,12 +455,22 @@ Written before implementation. Each row is at least one test.
 | Diversity | Two CAP policies enabled | First in sorted order applies, other attributed as overridden |
 | Dry-run | Preview an unsaved policy | Correct result, zero `policy_application` rows written |
 | Dry-run | Preview with two matching HARD policies | Both reported, no short-circuit |
-| Schema | `product.available GT 5` | Rejected on write |
-| Schema | Negative BOOST value | Rejected on write |
-| Schema | Nested condition group | Rejected on write |
-| Schema | `CANDIDATE` scope with `DISABLE_SOURCE` action | Rejected on write |
-| Schema | `PRE_RETRIEVAL` scope referencing `product.*` | Rejected on write |
-| Schema | Unknown field name | Rejected on write |
+| Codec | Nested condition group | Rejected on write |
+| Codec | Unknown field name | Rejected on write |
+| Codec | Unknown operator | Rejected on write |
+| Codec | Unknown action | Rejected on write |
+| Codec | Group holding both `all` and `any`, or neither | Rejected on write |
+| Codec | Unknown JSON key (e.g. `operator` for `op`) | Rejected, not ignored |
+| Codec | Malformed JSON, empty input, null input | Reported as a violation, never thrown |
+| Codec | Definition written then read | Equal to the original |
+| Codec | Field serialised by wire name | Java constant name absent from the JSON |
+| Codec | The worked example in section 3, parsed as written | Accepted |
+| Validator | `product.available GT 5` | Rejected on write |
+| Validator | Negative BOOST value | Rejected on write |
+| Validator | `EXISTS` carrying a value | Rejected on write |
+| Validator | Empty condition group | Rejected on write as `when.empty` |
+| Validator | `CANDIDATE` scope with `DISABLE_SOURCE` action | Rejected on write |
+| Validator | `PRE_RETRIEVAL` scope referencing `product.*` | Rejected on write |
 | Concurrency | Two edits to one policy with the same `version` | Second rejected |
 
 ---

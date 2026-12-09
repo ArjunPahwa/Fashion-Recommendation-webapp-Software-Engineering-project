@@ -29,16 +29,44 @@ or apply diversity. Those are policy concerns. The orchestrator's only
 
 ## 2. Candidate sources
 
-| Source | Served by | Returns | Requires |
-|---|---|---|---|
-| `VISUAL` | FastAPI | nearest neighbours to the customer profile vector | a non-empty profile |
-| `BPR` | FastAPI | top items from latent factors | the customer present in the trained model |
-| `CATEGORY` | Spring Boot / Postgres | popular items within the customer's top product groups | at least one interaction |
-| `POPULARITY` | Spring Boot / Postgres | globally most-purchased available items | nothing |
+Amended 2026-12-08. This section originally had four sources, two of them
+served by a FastAPI service. Three are built and there is no such service;
+the reasons are in `CLAUDE.md` section 1 and `delivery-plan.md` section 9.
 
-`POPULARITY` is deliberately served from Postgres and **must never depend on the
-ML service**. It is the degradation floor; a floor that shares a failure mode
-with the thing it backs up is not a floor.
+| Source | Served by | Returns | Requires | Built |
+|---|---|---|---|---|
+| `POPULARITY` | Postgres, `product.purchase_count` | the most purchased products in the catalogue | nothing | yes |
+| `VISUAL` | in-memory embeddings, brute-force scan | nearest neighbours to the customer's profile vector | a profile | yes |
+| `BPR` | Postgres, `bpr_candidate` | the model's precomputed list for this customer | the customer present in the trained model | yes |
+| `CATEGORY` | Postgres | popular products within the customer's top product groups | at least one interaction | no — designed, not built |
+
+`POPULARITY` remains the degradation floor and depends on nothing but the
+database. It is the only source that cannot be empty for a working system.
+
+**Pool size is 50 per source**, so three sources offer up to 150 candidates
+before de-duplication for a list of ten. Enough headroom that hard exclusions
+cannot empty the result.
+
+**`BPR` returns at most 10**, because the research pipeline wrote the top ten
+per customer. The asymmetry is real and left in place: a source with a short
+list simply contributes fewer candidates, and a heavy exclusion policy can
+empty it entirely, which exercises the empty-source path with a genuine cause.
+
+**`POPULARITY` does not filter unavailable products**, although this document
+originally said "available items". Proposal section 5.1 names "never
+recommend an unavailable item" as a hard *constraint* — a policy. A source
+that filtered would move that decision out of the engine and make it
+unchangeable without a deployment, so the filter was removed and
+`popularityDoesNotFilterUnavailable` asserts its absence. The consequence is
+that a deployment must carry a hard policy excluding unavailable products;
+that policy is seeded, not assumed.
+
+**There is no network boundary between the orchestrator and its sources.**
+Every source is an in-process call. The timeouts and partial-failure
+behaviour in section 5 are specified and implemented, but a timeout now
+guards a slow query or a slow scan rather than an unreachable service. This
+is a genuine reduction in what the failure paths are exposed to, and is
+stated rather than glossed.
 
 ---
 
@@ -48,12 +76,16 @@ with the thing it backs up is not a floor.
 
 The sources return scores on incomparable scales:
 
-| Source | Score | Range |
-|---|---|---|
-| `VISUAL` | cosine similarity of L2-normalised embeddings | roughly 0 to 1, clustered high |
-| `BPR` | dot product of latent factor vectors | unbounded, arbitrary scale |
-| `CATEGORY` | purchase count within group | heavy-tailed integer |
-| `POPULARITY` | global purchase count | heavy-tailed integer, much larger |
+| Source | Score | Range | Observed |
+|---|---|---|---|
+| `VISUAL` | cosine similarity of L2-normalised embeddings | −1 to 1, clustered high | computed per request |
+| `BPR` | dot product of latent factor vectors | unbounded, arbitrary scale | 2.77 at rank 1 in the pipeline's output |
+| `POPULARITY` | global purchase count | heavy-tailed integer, much larger | up to the tens of thousands |
+
+The observed column is not illustrative. The pipeline's own files show a BPR
+score of 2.77 beside a visual score of 0.71 for the same rank-1 position,
+which is the argument for rank fusion made by the data rather than by
+assertion.
 
 Summing or averaging these is meaningless. A BPR score of 4.2 and a cosine
 similarity of 0.83 cannot be compared, and popularity counts in the thousands

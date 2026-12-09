@@ -9,33 +9,50 @@ package com.example.softwareproject.policy;
  */
 public enum ConditionField {
 
-    USER_INTERACTION_COUNT("user.interaction_count", FieldType.NUMBER),
-    USER_DAYS_SINCE_LAST_PURCHASE("user.days_since_last_purchase", FieldType.NUMBER),
-    USER_TOP_PRODUCT_GROUP("user.top_product_group", FieldType.STRING),
-    USER_IS_NEW("user.is_new", FieldType.BOOLEAN),
+    USER_INTERACTION_COUNT("user.interaction_count", Namespace.USER, FieldType.NUMBER),
+    USER_DAYS_SINCE_LAST_PURCHASE("user.days_since_last_purchase", Namespace.USER, FieldType.NUMBER),
+    USER_TOP_PRODUCT_GROUP("user.top_product_group", Namespace.USER, FieldType.STRING),
+    USER_IS_NEW("user.is_new", Namespace.USER, FieldType.BOOLEAN),
+    // Stated during onboarding, as distinct from the four above, which are
+    // derived from behaviour. STRING rather than ENUM: the values come from
+    // the catalogue's own colour and product group vocabulary, which the
+    // dataset defines and which an enum here would duplicate and then drift
+    // from.
+    USER_PREFERRED_COLOUR("user.preferred_colour", Namespace.USER, FieldType.STRING),
+    USER_PREFERRED_PRODUCT_GROUP(
+            "user.preferred_product_group", Namespace.USER, FieldType.STRING),
 
-    PRODUCT_TYPE("product.product_type", FieldType.STRING),
-    PRODUCT_GROUP("product.product_group", FieldType.STRING),
-    PRODUCT_COLOUR_GROUP("product.colour_group", FieldType.STRING),
-    PRODUCT_DEPARTMENT("product.department", FieldType.STRING),
-    PRODUCT_AVAILABLE("product.available", FieldType.BOOLEAN),
-    PRODUCT_PURCHASED_BY_USER("product.purchased_by_user", FieldType.BOOLEAN),
-    PRODUCT_IN_WISHLIST("product.in_wishlist", FieldType.BOOLEAN),
+    CONTEXT_SEASON("context.season", Namespace.CONTEXT, FieldType.STRING),
+    CONTEXT_REQUEST_TYPE("context.request_type", Namespace.CONTEXT, FieldType.STRING),
 
-    CANDIDATE_SOURCE("candidate.source", FieldType.STRING),
-    CANDIDATE_SOURCE_RANK("candidate.source_rank", FieldType.NUMBER),
-    CANDIDATE_SOURCE_SCORE("candidate.source_score", FieldType.NUMBER);
+    PRODUCT_TYPE("product.product_type", Namespace.PRODUCT, FieldType.STRING),
+    PRODUCT_GROUP("product.product_group", Namespace.PRODUCT, FieldType.STRING),
+    PRODUCT_COLOUR_GROUP("product.colour_group", Namespace.PRODUCT, FieldType.STRING),
+    PRODUCT_DEPARTMENT("product.department", Namespace.PRODUCT, FieldType.STRING),
+    PRODUCT_AVAILABLE("product.available", Namespace.PRODUCT, FieldType.BOOLEAN),
+    PRODUCT_PURCHASED_BY_USER("product.purchased_by_user", Namespace.PRODUCT, FieldType.BOOLEAN),
+    PRODUCT_IN_WISHLIST("product.in_wishlist", Namespace.PRODUCT, FieldType.BOOLEAN),
+
+    CANDIDATE_SOURCE("candidate.source", Namespace.CANDIDATE, FieldType.STRING),
+    CANDIDATE_SOURCE_RANK("candidate.source_rank", Namespace.CANDIDATE, FieldType.NUMBER),
+    CANDIDATE_SOURCE_SCORE("candidate.source_score", Namespace.CANDIDATE, FieldType.NUMBER);
 
     private final String wireName;
+    private final Namespace namespace;
     private final FieldType fieldType;
 
-    ConditionField(String wireName, FieldType fieldType) {
+    ConditionField(String wireName, Namespace namespace, FieldType fieldType) {
         this.wireName = wireName;
+        this.namespace = namespace;
         this.fieldType = fieldType;
     }
 
     public String wireName() {
         return wireName;
+    }
+
+    public Namespace namespace() {
+        return namespace;
     }
 
     public FieldType fieldType() {
@@ -44,5 +61,14 @@ public enum ConditionField {
 
     public enum FieldType {
         STRING, NUMBER, BOOLEAN
+    }
+
+    /**
+     * Which part of the evaluation a field reads from. Declared rather than
+     * parsed out of the wire name, so the scope rules in PolicyValidator do
+     * not depend on a naming convention holding.
+     */
+    public enum Namespace {
+        USER, CONTEXT, PRODUCT, CANDIDATE
     }
 }
