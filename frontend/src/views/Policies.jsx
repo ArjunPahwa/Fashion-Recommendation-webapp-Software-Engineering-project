@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react';
+import { policies as loadPolicies, setPolicyEnabled, ApiError } from '../api.js';
+
+export default function Policies() {
+  const [rows, setRows] = useState(null);
+  const [problem, setProblem] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    loadPolicies()
+      .then((result) => { if (live) setRows(result); })
+      .catch(() => { if (live) setProblem('The policies could not be loaded.'); });
+    return () => { live = false; };
+  }, []);
+
+  async function toggle(row) {
+    setProblem(null);
+    try {
+      // The version is the one on the row being looked at. The backend answers
+      // 409 if the policy moved on since, which is the only thing stopping two
+      // administrators on this screen from overwriting each other.
+      const updated = await setPolicyEnabled(row.id, !row.enabled, row.version);
+      setRows((current) =>
+        current.map((candidate) => (candidate.id === updated.id ? updated : candidate)));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        // Deliberately not retried with the fresh version. Someone else
+        // changed this policy, and repeating the click would apply an
+        // intention formed against a rule that no longer exists.
+        setProblem(`${row.id} was changed by someone else. Reload before toggling it.`);
+      } else {
+        setProblem(`${row.id} could not be changed.`);
+      }
+    }
+  }
+
+  if (rows === null) {
+    return problem
+      ? <p role="alert">{problem}</p>
+      : <p>Loading policies…</p>;
+  }
+
+  return (
+    <>
+      {problem && <p role="alert">{problem}</p>}
+      {rows.length === 0
+        ? <p role="status">No policies yet.</p>
+        : (
+          <table className="policies">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Scope</th>
+                <th>Type</th>
+                <th>Priority</th>
+                <th>Enabled</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <code>{row.id}</code>
+                    <div className="meta">{row.name}</div>
+                    {/*
+                      policy-engine.md keeps a policy that cannot be used
+                      visible, with its reasons, because an administrator has
+                      to see it in order to fix it. Filtering it out here
+                      would quietly undo that decision.
+                    */}
+                    {!row.usable && (
+                      <ul className="violations">
+                        {row.violations.map((violation) => (
+                          <li key={`${violation.path}-${violation.code}`}>
+                            {violation.path}: {violation.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                  <td>{row.scope}</td>
+                  <td>{row.type}</td>
+                  <td>{row.priority}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Enable ${row.id}`}
+                      checked={row.enabled}
+                      onChange={() => toggle(row)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+    </>
+  );
+}
