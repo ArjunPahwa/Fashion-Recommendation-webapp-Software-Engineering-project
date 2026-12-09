@@ -81,8 +81,7 @@ class PolicyDefinitionCodecTest {
                 "a numeric value must not come back as a string");
         assertEquals(10, ((Number) conditions.get(1).value()).intValue());
         assertEquals(null, conditions.get(2).value());
-        assertEquals(PolicyAction.Kind.PENALIZE, result.definition().then().kind());
-        assertEquals(0.35, result.definition().then().value());
+        assertEquals(PolicyAction.penalize(0.35), result.definition().then());
     }
 
     @Test
@@ -140,8 +139,7 @@ class PolicyDefinitionCodecTest {
 
         assertTrue(result.ok(), result.codes().toString());
         assertEquals(ConditionGroup.Mode.ALL, result.definition().when().mode());
-        assertEquals(PolicyAction.Kind.BOOST, result.definition().then().kind());
-        assertEquals(0.20, result.definition().then().value());
+        assertEquals(PolicyAction.boost(0.20), result.definition().then());
     }
 
     // ---------------------------------------------------------------- refusals
@@ -291,6 +289,108 @@ class PolicyDefinitionCodecTest {
 
         assertFalse(result.ok(), "operator should have been op; the key must not be ignored");
     }
+
+    // ------------------------------------------- the actions with other shapes
+
+    @Test
+    @DisplayName("A source action round-trips with its list of sources")
+    void sourceActionRoundTrips() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.all(new Condition(
+                        ConditionField.USER_INTERACTION_COUNT, Condition.Operator.EQ, 0)),
+                PolicyAction.disableSource(List.of(
+                        Candidate.Source.VISUAL, Candidate.Source.BPR)));
+
+        String json = codec.write(original);
+        PolicyDefinitionCodec.ParseResult result = codec.read(json);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(original, result.definition());
+        assertTrue(json.contains("[\"VISUAL\",\"BPR\"]"), json);
+    }
+
+    @Test
+    @DisplayName("A category cap round-trips as a whole number")
+    void categoryCapRoundTrips() {
+        PolicyDefinition original = new PolicyDefinition(
+                ConditionGroup.all(new Condition(
+                        ConditionField.PRODUCT_AVAILABLE, Condition.Operator.EQ, true)),
+                PolicyAction.capPerCategory(3));
+
+        String json = codec.write(original);
+
+        assertEquals(original, codec.read(json).definition());
+        assertTrue(json.contains("\"value\":3"), json);
+    }
+
+    @Test
+    @DisplayName("EXCLUDE carrying a value is rejected here, the only place it can be offered")
+    void excludeWithValueIsRejected() {
+        // PolicyAction.Exclude has no field for a value, so this stopped
+        // being something the validator could check. JSON can still carry
+        // one, which makes this boundary the last place the rule lives.
+        PolicyDefinitionCodec.ParseResult result = codec.read(JSON_EXCLUDE_WITH_VALUE);
+
+        assertTrue(result.hasCode("definition.actionValueForbidden"),
+                result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("An unknown source name is rejected")
+    void unknownSourceIsRejected() {
+        PolicyDefinitionCodec.ParseResult result = codec.read(JSON_UNKNOWN_SOURCE);
+
+        assertTrue(result.hasCode("definition.unknownSource"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A source action whose value is not an array is rejected")
+    void sourcesMustBeAnArray() {
+        PolicyDefinitionCodec.ParseResult result = codec.read(JSON_SOURCES_NOT_ARRAY);
+
+        assertTrue(result.hasCode("definition.actionValueType"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A fractional category cap is rejected")
+    void fractionalCapIsRejected() {
+        PolicyDefinitionCodec.ParseResult result = codec.read(JSON_FRACTIONAL_CAP);
+
+        assertTrue(result.hasCode("definition.actionValueType"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A boost with no value is rejected")
+    void boostNeedsAValue() {
+        PolicyDefinitionCodec.ParseResult result = codec.read(JSON_BOOST_NO_VALUE);
+
+        assertTrue(result.hasCode("definition.actionValueRequired"), result.codes().toString());
+    }
+
+    private static final String JSON_EXCLUDE_WITH_VALUE = """
+            {"when":{"all":[{"field":"product.available","op":"EQ","value":true}]},
+             "then":{"action":"EXCLUDE","value":0.5}}
+            """;
+
+    private static final String JSON_UNKNOWN_SOURCE = """
+            {"when":{"all":[{"field":"user.is_new","op":"EQ","value":true}]},
+             "then":{"action":"DISABLE_SOURCE","value":["TAROT"]}}
+            """;
+
+    private static final String JSON_SOURCES_NOT_ARRAY = """
+            {"when":{"all":[{"field":"user.is_new","op":"EQ","value":true}]},
+             "then":{"action":"DISABLE_SOURCE","value":"VISUAL"}}
+            """;
+
+    private static final String JSON_FRACTIONAL_CAP = """
+            {"when":{"all":[{"field":"product.available","op":"EQ","value":true}]},
+             "then":{"action":"CAP_PER_CATEGORY","value":2.5}}
+            """;
+
+    private static final String JSON_BOOST_NO_VALUE = """
+            {"when":{"all":[{"field":"product.available","op":"EQ","value":true}]},
+             "then":{"action":"BOOST"}}
+            """;
 
     @Test
     @DisplayName("Malformed JSON is reported, not thrown")

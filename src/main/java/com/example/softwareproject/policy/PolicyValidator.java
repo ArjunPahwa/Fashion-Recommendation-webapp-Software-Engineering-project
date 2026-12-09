@@ -333,38 +333,53 @@ public final class PolicyValidator {
         }
     }
 
+    /**
+     * Checks what each action carries.
+     *
+     * Shorter than it was, because PolicyAction became a sealed interface and
+     * several rules stopped being rules. "EXCLUDE takes no value" is no longer
+     * enforced here: an Exclude has no field to hold one. What remains is what
+     * the type system cannot express — that a magnitude falls in a range, that
+     * a cap is at least one, that a source list is not empty.
+     */
     private void validateActionValue(PolicyAction action, List<PolicyViolation> violations) {
-        Double value = action.value();
-
-        switch (action.kind()) {
-            case BOOST, PENALIZE -> {
-                if (value == null) {
-                    violations.add(PolicyViolation.at("then.value", "then.value.required",
-                            action.kind() + " needs a magnitude"));
-                } else if (!(value > MIN_MAGNITUDE_EXCLUSIVE
-                        && value <= MAX_MAGNITUDE_INCLUSIVE)) {
-                    // A penalty is PENALIZE with a positive magnitude. Allowing
-                    // a negative BOOST would give two ways to write one intent,
-                    // which would compare unequal and read ambiguously.
+        switch (action) {
+            case PolicyAction.Boost boost -> magnitude(boost.magnitude(), action, violations);
+            case PolicyAction.Penalize penalize ->
+                    magnitude(penalize.magnitude(), action, violations);
+            case PolicyAction.CapPerCategory cap -> {
+                if (cap.limit() < 1) {
                     violations.add(PolicyViolation.at("then.value", "then.value.range",
-                            action.kind() + " needs a magnitude greater than 0 and at most "
+                            "CAP_PER_CATEGORY needs a limit of at least 1; got "
+                                    + cap.limit()));
+                }
+            }
+            case PolicyAction.EnableSource enable -> sources(enable.sources(), violations);
+            case PolicyAction.DisableSource disable -> sources(disable.sources(), violations);
+            case PolicyAction.Exclude ignored -> {
+                // Nothing to check: removing a candidate takes no argument.
+            }
+        }
+    }
+
+    private void magnitude(double value, PolicyAction action, List<PolicyViolation> violations) {
+        if (!(value > MIN_MAGNITUDE_EXCLUSIVE && value <= MAX_MAGNITUDE_INCLUSIVE)) {
+            // A penalty is PENALIZE with a positive magnitude. Allowing a
+            // negative BOOST would give two ways to write one intent, which
+            // would compare unequal and read ambiguously.
+            violations.add(PolicyViolation.at("then.value", "then.value.range",
+                    action.kind() + " needs a magnitude greater than 0 and at most "
                             + MAX_MAGNITUDE_INCLUSIVE + "; got " + value));
-                }
-            }
-            case EXCLUDE -> {
-                if (value != null) {
-                    violations.add(PolicyViolation.at("then.value", "then.value.forbidden",
-                            "EXCLUDE removes a candidate outright, so it takes no value"));
-                }
-            }
-            case ENABLE_SOURCE, DISABLE_SOURCE, CAP_PER_CATEGORY ->
-                // These are specified in policy-engine.md but not buildable
-                // against the current action model, whose value is numeric and
-                // cannot carry a list of source names. The scopes that use them
-                // are specified and not implemented this cycle
-                // (docs/process/delivery-plan.md section 3).
-                violations.add(PolicyViolation.at("then", "then.unsupported",
-                        action.kind() + " is specified but not implemented in this release"));
+        }
+    }
+
+    private void sources(
+            java.util.List<Candidate.Source> sources, List<PolicyViolation> violations) {
+        if (sources.isEmpty()) {
+            // A source action naming no sources changes nothing, which is
+            // almost certainly not what the author meant.
+            violations.add(PolicyViolation.at("then.value", "then.value.required",
+                    "a source action needs at least one source"));
         }
     }
 }

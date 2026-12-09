@@ -294,7 +294,7 @@ class PolicyValidatorTest {
         ValidationResult result = validator.validate(policy(
                 "candidate-disables-source", Policy.Scope.CANDIDATE, Policy.Type.HARD,
                 anything(),
-                new PolicyAction(PolicyAction.Kind.DISABLE_SOURCE, null)));
+                PolicyAction.disableSource(List.of(Candidate.Source.VISUAL))));
 
         assertTrue(result.hasCode("then.scopeIncompatible"), result.codes().toString());
     }
@@ -388,14 +388,52 @@ class PolicyValidatorTest {
         assertTrue(result.hasCode("then.value.range"), result.codes().toString());
     }
 
-    @Test
-    @DisplayName("EXCLUDE must not carry a value")
-    void excludeWithValueIsRejected() {
-        ValidationResult result = validator.validate(policy(
-                "exclude-with-value", Policy.Scope.CANDIDATE, Policy.Type.HARD,
-                anything(), new PolicyAction(PolicyAction.Kind.EXCLUDE, 0.5)));
+    // "EXCLUDE must not carry a value" was a test here until PolicyAction
+    // became a sealed interface. PolicyAction.Exclude has no field to hold a
+    // value, so the rule is no longer something the validator can be asked to
+    // enforce — it is a state that cannot be constructed. The check survives
+    // where it is still reachable, in PolicyDefinitionCodecTest, because JSON
+    // can still offer one.
 
-        assertTrue(result.hasCode("then.value.forbidden"), result.codes().toString());
+    @Test
+    @DisplayName("A source action naming no sources is rejected")
+    void emptySourceListIsRejected() {
+        // An action that changes nothing. Almost certainly a mistake, and
+        // silently doing nothing is the failure mode this project keeps
+        // refusing to accept.
+        ValidationResult result = validator.validate(policy(
+                "disables-nothing", Policy.Scope.PRE_RETRIEVAL, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.USER_INTERACTION_COUNT, Condition.Operator.EQ, 0)),
+                PolicyAction.disableSource(List.of())));
+
+        assertTrue(result.hasCode("then.value.required"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A category cap below one is rejected")
+    void capBelowOneIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "cap-zero", Policy.Scope.POST_RANKING, Policy.Type.HARD,
+                anything(), PolicyAction.capPerCategory(0)));
+
+        assertTrue(result.hasCode("then.value.range"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A pre-retrieval policy disabling sources is valid")
+    void preRetrievalSourceActionIsValid() {
+        // The cold-start mechanism orchestrator.md section 6 describes: a new
+        // customer is a customer whose policies resolved to a smaller source
+        // set, with no branch anywhere in the orchestrator.
+        ValidationResult result = validator.validate(policy(
+                "cold-start", Policy.Scope.PRE_RETRIEVAL, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.USER_INTERACTION_COUNT, Condition.Operator.EQ, 0)),
+                PolicyAction.disableSource(List.of(
+                        Candidate.Source.VISUAL, Candidate.Source.BPR))));
+
+        assertTrue(result.isValid(), result.codes().toString());
     }
 
     // -------------------------------------------------- reporting and behaviour

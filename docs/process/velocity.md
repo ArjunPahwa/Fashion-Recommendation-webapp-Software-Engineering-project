@@ -12,7 +12,8 @@ between the two is the useful signal.
 | 1 | Project setup and foundation | 1.5 | 0.75 | Schema, migrations, Docker, test harness, CI workflow. Specifications written before code are not counted as story points |
 | 2 | Authentication and authorization | 2.0 | 1.25 | Register, login, RBAC, admin seeding. Four of five defects were in the test harness rather than the feature |
 | 3 | Policy engine, persisted and administrable | 4.0 | 1.75 | Closed on what it delivered. Catalogue, orchestrator and recommendations moved out; see the drift log |
-| 4 | Catalogue, orchestrator, recommendations, attribution | 2.5 | | The approved contribution. Must not be compressed |
+| 4 | Catalogue, customers, retrieval | 2.5 | 2.5 | Delivered more than committed: onboarding, preferences and the wishlist were added from a question the author asked, and the policy action model was rebuilt |
+| 5 | Orchestrator, recommendation endpoint, attribution | 1.25 | | The exit criterion for the whole contribution |
 | 5 | Scheduler core | 1.5 | | Proposal section 5.3, part of the main Category 3 contribution |
 | 6 | React frontend — three views with sign-in | 1.0 | | Proposal sections 6 and 11 |
 | 7 | Explanation validator and template fallback | 0.75 | | Proposal section 5.5 |
@@ -69,5 +70,6 @@ that never changes is evidence the process was not agile.
 | 4 | FastAPI ML service | Dropped | The research pipeline had already written ranked candidate lists and embeddings to disk, so the service would have read files and forwarded them over HTTP. A process, a network hop and a failure mode for no decision and no inference |
 | 4 | FAISS | Dropped, with a measurement | In the proposal's core scope. A brute-force scan of 4,982 products at 768 dimensions measures 2.29 ms at the median against a 500 ms p95 budget, so an index would optimise something that is not a cost |
 | 4 | Incremental profile updates | Scheduled | Proposal section 5.4 specifies profile updates with interaction weights and time decay; roughly 0.25 ideal days, and it is what makes the demonstration interactive rather than static |
+| 4 | Branch per increment | Not followed | Increments 3 and 4 share `increment/03-policy-engine`, sixteen commits. The rule in `CLAUDE.md` section 9a has no enforcement, and the work simply continued past the point where increment 3 was closed in its documentation. Merged as one pull request; increment 5 starts on its own branch |
 | 3 | Available capacity | Reassessed upward | Roughly double the original estimate. Recorded in `delivery-plan.md` section 8 with what it does and does not change |
 | 3 | `POPULARITY` source | Redefined | The plan assumed purchase data in PostgreSQL. The application imports 2,000 customers, so counting its own `interaction` table would measure popularity among the sample rather than in the catalogue. Popularity became a precomputed aggregate over the full 12.7 million purchases, added in migration V2 |

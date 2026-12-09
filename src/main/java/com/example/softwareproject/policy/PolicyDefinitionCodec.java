@@ -97,13 +97,42 @@ public class PolicyDefinitionCodec {
         out.append('}');
     }
 
+    /**
+     * The value key carries whatever the action takes: a magnitude, an
+     * integer cap, or an array of source names. One key rather than three
+     * keeps the stored shape as policy-engine.md section 3.4 describes it,
+     * and Exclude writes none at all.
+     */
     private void writeAction(PolicyAction action, StringBuilder out) {
         out.append("{\"action\":");
         writeString(action.kind().name(), out);
-        if (action.value() != null) {
-            out.append(",\"value\":").append(action.value());
+        switch (action) {
+            case PolicyAction.Boost boost ->
+                    out.append(",\"value\":").append(boost.magnitude());
+            case PolicyAction.Penalize penalize ->
+                    out.append(",\"value\":").append(penalize.magnitude());
+            case PolicyAction.CapPerCategory cap ->
+                    out.append(",\"value\":").append(cap.limit());
+            case PolicyAction.EnableSource enable ->
+                    writeSources(enable.sources(), out);
+            case PolicyAction.DisableSource disable ->
+                    writeSources(disable.sources(), out);
+            case PolicyAction.Exclude ignored -> {
+                // Removing a candidate takes no argument.
+            }
         }
         out.append('}');
+    }
+
+    private void writeSources(List<Candidate.Source> sources, StringBuilder out) {
+        out.append(",\"value\":[");
+        for (int i = 0; i < sources.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            writeString(sources.get(i).name(), out);
+        }
+        out.append(']');
     }
 
     private void writeValue(Object value, StringBuilder out) {
@@ -348,16 +377,106 @@ public class PolicyDefinitionCodec {
             return null;
         }
 
-        Object value = object.get("value");
+        return readActionValue(kind, object.get("value"), violations);
+    }
+
+    /**
+     * Builds the action from its value, refusing anything the chosen variant
+     * cannot hold.
+     *
+     * Several of these checks used to live in PolicyValidator. They moved
+     * here when PolicyAction became a sealed interface: an Exclude has no
+     * field for a magnitude, so "EXCLUDE takes no value" stopped being a rule
+     * the validator could break and became a shape it cannot express. JSON
+     * can still offer one, which is why the check survives at this boundary
+     * and nowhere else.
+     */
+    private PolicyAction readActionValue(
+            PolicyAction.Kind kind, Object value, List<PolicyViolation> violations) {
+
+        switch (kind) {
+            case EXCLUDE -> {
+                if (value != null) {
+                    violations.add(PolicyViolation.at("then.value",
+                            "definition.actionValueForbidden",
+                            "EXCLUDE removes a candidate outright, so it takes no value"));
+                    return null;
+                }
+                return PolicyAction.exclude();
+            }
+            case BOOST, PENALIZE -> {
+                Double magnitude = number(kind, value, violations);
+                if (magnitude == null) {
+                    return null;
+                }
+                return kind == PolicyAction.Kind.BOOST
+                        ? PolicyAction.boost(magnitude)
+                        : PolicyAction.penalize(magnitude);
+            }
+            case CAP_PER_CATEGORY -> {
+                Double limit = number(kind, value, violations);
+                if (limit == null) {
+                    return null;
+                }
+                if (limit != Math.floor(limit)) {
+                    violations.add(PolicyViolation.at("then.value",
+                            "definition.actionValueType",
+                            "CAP_PER_CATEGORY needs a whole number; got " + limit));
+                    return null;
+                }
+                return PolicyAction.capPerCategory(limit.intValue());
+            }
+            case ENABLE_SOURCE, DISABLE_SOURCE -> {
+                List<Candidate.Source> sources = sources(value, violations);
+                if (sources == null) {
+                    return null;
+                }
+                return kind == PolicyAction.Kind.ENABLE_SOURCE
+                        ? PolicyAction.enableSource(sources)
+                        : PolicyAction.disableSource(sources);
+            }
+        }
+        return null;
+    }
+
+    private static Double number(
+            PolicyAction.Kind kind, Object value, List<PolicyViolation> violations) {
         if (value == null) {
-            return new PolicyAction(kind, null);
+            violations.add(PolicyViolation.at("then.value", "definition.actionValueRequired",
+                    kind + " needs a value"));
+            return null;
         }
         if (!(value instanceof Number number)) {
             violations.add(PolicyViolation.at("then.value", "definition.actionValueType",
-                    "an action value must be a number"));
+                    kind + " needs a numeric value"));
             return null;
         }
-        return new PolicyAction(kind, number.doubleValue());
+        return number.doubleValue();
+    }
+
+    private static List<Candidate.Source> sources(
+            Object value, List<PolicyViolation> violations) {
+        if (!(value instanceof List<?> entries)) {
+            violations.add(PolicyViolation.at("then.value", "definition.actionValueType",
+                    "a source action needs an array of source names"));
+            return null;
+        }
+        List<Candidate.Source> sources = new ArrayList<>(entries.size());
+        for (Object entry : entries) {
+            if (!(entry instanceof String name)) {
+                violations.add(PolicyViolation.at("then.value", "definition.actionValueType",
+                        "a source name must be a string"));
+                return null;
+            }
+            try {
+                sources.add(Candidate.Source.valueOf(name));
+            } catch (IllegalArgumentException e) {
+                violations.add(PolicyViolation.at("then.value", "definition.unknownSource",
+                        "unknown source " + name + "; the source set is closed"));
+                return null;
+            }
+        }
+        return sources;
     }
 
     // ---------------------------------------------------------------- helpers
