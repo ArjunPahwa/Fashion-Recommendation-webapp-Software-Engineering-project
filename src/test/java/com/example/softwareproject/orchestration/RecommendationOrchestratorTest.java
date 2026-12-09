@@ -42,6 +42,7 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
 
     private static final Path FIXTURES = Path.of("target", "test-fixtures");
     private static final int DIMENSIONS = 768;
+    private static final int PRODUCTS = 10;
     private static final UUID CUSTOMER = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     @Autowired
@@ -152,16 +153,46 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("A soft policy reorders without removing")
     void softPolicyReorders() {
-        policies.save(new Policy("favour-lower", "Favour lower body",
+        List<String> before = orchestrator.recommend(CUSTOMER, 20).products();
+        assertEquals("p-low", before.get(before.size() - 1), "p-low starts last");
+
+        policies.save(boostLowerBody("favour-lower", 0.2));
+
+        List<String> after = orchestrator.recommend(CUSTOMER, 20).products();
+
+        assertTrue(after.indexOf("p-low") < before.indexOf("p-low"),
+                "the boosted product must rise: " + after);
+        assertTrue(after.indexOf("p-low") < after.indexOf("p-mid"),
+                "a boost at the cap clears a product one rank above it: " + after);
+        assertEquals(before.size(), after.size(), "a soft policy removes nothing");
+        assertTrue(after.contains("p-high"), "a soft policy removes nothing");
+    }
+
+    @Test
+    @DisplayName("A boost above the cap is clamped, so a soft policy cannot dictate the order")
+    void boostAboveTheCapIsClamped() {
+        // Two magnitudes, both above ADJUSTMENT_CAP, must produce the same
+        // list. That is the whole observable content of the clamp: beyond the
+        // cap, a larger number buys nothing.
+        policies.save(boostLowerBody("favour-lower", RecommendationOrchestrator.ADJUSTMENT_CAP * 2));
+        List<String> doubled = orchestrator.recommend(CUSTOMER, 20).products();
+
+        jdbc.update("DELETE FROM policy");
+        policies.save(boostLowerBody("favour-lower", 1.0));
+        List<String> maximal = orchestrator.recommend(CUSTOMER, 20).products();
+
+        assertEquals(doubled, maximal, "past the cap the magnitude stops mattering");
+        assertEquals("p-high", maximal.get(0),
+                "the most popular product still leads: a soft policy adjusts relevance, "
+                        + "it does not replace it");
+    }
+
+    private Policy boostLowerBody(String id, double magnitude) {
+        return new Policy(id, "Favour lower body",
                 Policy.Scope.CANDIDATE, Policy.Type.SOFT, 10, true,
                 ConditionGroup.all(new Condition(ConditionField.PRODUCT_GROUP,
                         Condition.Operator.EQ, "Garment Lower body")),
-                PolicyAction.boost(1.0)));
-
-        List<String> after = orchestrator.recommend(CUSTOMER, 10).products();
-
-        assertEquals("p-low", after.get(0), "the boosted product should lead");
-        assertTrue(after.contains("p-high"), "a soft policy removes nothing");
+                PolicyAction.boost(magnitude));
     }
 
     @Test
@@ -202,26 +233,45 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
 
     // ---------------------------------------------------------------- fixture
 
+    /**
+     * Ten products, because the pool size decides whether a capped boost is
+     * observable at all. Rank fusion scores by rank and rescales to [0,1], so
+     * with three products the gap between neighbours is 0.49 and nothing
+     * below the cap can move; with ten it is around 0.1 and a boost at the
+     * cap crosses one or two places. The fixture size is part of what this
+     * test asserts, not an arbitrary number.
+     *
+     * p-high is the only upper-body product and p-low the only lower-body
+     * one, so the policies in these tests each match exactly one product.
+     */
     private void writeCatalogue() throws IOException {
-        Files.writeString(FIXTURES.resolve("products.jsonl"), """
-                {"id":"p-high","name":"Top","product_type":"Vest top",\
-                "product_group":"Garment Upper body","colour_group":"Black",\
-                "department":"Jersey Basic","detail_description":"A top.","purchase_count":100}
-                {"id":"p-low","name":"Shorts","product_type":"Shorts",\
-                "product_group":"Garment Lower body","colour_group":"Blue",\
-                "department":"Denim","detail_description":"Shorts.","purchase_count":5}
-                {"id":"p-mid","name":"Socks","product_type":"Socks",\
-                "product_group":"Socks & Tights","colour_group":"White",\
-                "department":"Basics","detail_description":"Socks.","purchase_count":50}
-                """, StandardCharsets.UTF_8);
+        StringBuilder catalogue = new StringBuilder();
+        catalogue.append(product("p-high", "Top", "Vest top", "Garment Upper body", 100));
+        for (int i = 1; i <= 7; i++) {
+            catalogue.append(product("f-%02d".formatted(i), "Filler " + i, "Socks",
+                    "Socks & Tights", 100 - (i * 10)));
+        }
+        catalogue.append(product("p-mid", "Scarf", "Scarf", "Accessories", 20));
+        catalogue.append(product("p-low", "Shorts", "Shorts", "Garment Lower body", 5));
 
-        ByteBuffer buffer = ByteBuffer.allocate(3 * DIMENSIONS * Float.BYTES)
+        Files.writeString(FIXTURES.resolve("products.jsonl"), catalogue.toString(),
+                StandardCharsets.UTF_8);
+
+        ByteBuffer buffer = ByteBuffer.allocate(PRODUCTS * DIMENSIONS * Float.BYTES)
                 .order(ByteOrder.LITTLE_ENDIAN);
-        for (int row = 0; row < 3; row++) {
+        for (int row = 0; row < PRODUCTS; row++) {
             for (int d = 0; d < DIMENSIONS; d++) {
                 buffer.putFloat(d == row ? 1.0f : 0.0f);
             }
         }
         Files.write(FIXTURES.resolve("product_vectors.bin"), buffer.array());
+    }
+
+    private String product(String id, String name, String type, String group, int purchases) {
+        return """
+                {"id":"%s","name":"%s","product_type":"%s","product_group":"%s",\
+                "colour_group":"Black","department":"Jersey Basic",\
+                "detail_description":"A product.","purchase_count":%d}
+                """.formatted(id, name, type, group, purchases);
     }
 }
