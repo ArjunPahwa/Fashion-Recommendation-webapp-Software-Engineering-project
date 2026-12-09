@@ -89,6 +89,18 @@ public class CatalogImporter {
         return new ImportSummary(rows.size(), products.size(), loaded.size());
     }
 
+    /**
+     * The vectors if an import has run, otherwise null.
+     *
+     * Separate from vectors() because a caller that can carry on without them
+     * should not have to catch an exception to find that out. The visual
+     * source is such a caller: no vectors means it returns nothing, which the
+     * orchestrator already treats as normal.
+     */
+    public ProductVectors vectorsOrNull() {
+        return vectors;
+    }
+
     /** The vectors from the most recent import. */
     public ProductVectors vectors() {
         ProductVectors current = vectors;

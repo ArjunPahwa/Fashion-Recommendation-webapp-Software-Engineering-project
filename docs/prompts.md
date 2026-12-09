@@ -105,6 +105,7 @@ against the recommendation or pushed back on the premise, that is noted too.
 | 2026-12-08 | **Imported interaction dates are rebased** so the dataset's last day becomes the import day, gaps preserved | Decaying from each customer's own latest interaction; decaying by position rather than date | The data ends in September 2020. Against wall-clock time every imported purchase is more than six years old and decays to nothing at any sensible half-life — the function working correctly and producing noise for all 2,000 profiles. Declared as a threat to validity: relative recency is preserved, absolute recency is not, so nothing may be concluded about seasonality from these dates |
 | 2026-12-08 | **Customers selected from those with BPR candidates** | Selecting by purchase count and checking the overlap afterwards | Selecting from the intersection means it cannot come out empty, and every imported customer exercises all three sources |
 | 2026-12-08 | **Profiles recomputed on every interaction** | Import-time only; an admin-triggered rebuild | Restores incremental profile updates, cut in increment 1. It is what makes the demonstration interactive rather than static: sign in, interact, watch the recommendations change |
+| 2026-12-09 | **Soft policies are capped: `ADJUSTMENT_CAP` = 0.2**, so a boost adjusts relevance and cannot replace it | Leaving soft policies uncapped, which is what the orchestrator's own test asserted | An uncapped boost makes `SOFT` and `HARD` differ only in whether they remove a product: one rule would dictate the entire ordering and the system would stop being a recommender adjusted by policy. The cap is also what makes the engine safe to hand to a non-engineer — a mistake in a soft rule degrades the ordering instead of replacing it. 0.2 rather than the design document's suggested 0.5 because fused scores are rescaled to [0,1] across the pool, so the cap reads directly as "a soft policy may move a candidate at most 20% of the way up the list". Accepted cost: an assertion was changed after seeing it fail, which is justified here only because the original could not pass under any cap — it was testing the absence of a specified feature |
 
 ### Security
 
@@ -121,5 +122,7 @@ against the recommendation or pushed back on the premise, that is noted too.
 - Whether the demonstration seeds one account linked to an imported
   customer's history, or all 2,000 become loginable.
 - Whether a fourth, category-based candidate source is added.
-- Whether `ADJUSTMENT_CAP` and the default category cap are configuration or
-  constants.
+- Whether the default category cap is configuration or a constant.
+  `ADJUSTMENT_CAP` is settled as a constant: it is a statement about what a
+  soft policy is allowed to be, which is a property of the design rather than
+  of a deployment.

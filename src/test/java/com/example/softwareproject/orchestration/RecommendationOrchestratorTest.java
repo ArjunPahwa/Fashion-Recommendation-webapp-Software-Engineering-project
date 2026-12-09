@@ -1,0 +1,277 @@
+package com.example.softwareproject.orchestration;
+
+import com.example.softwareproject.AbstractIntegrationTest;
+import com.example.softwareproject.catalog.CatalogImporter;
+import com.example.softwareproject.policy.Candidate;
+import com.example.softwareproject.policy.Policy;
+import com.example.softwareproject.policy.PolicyAction;
+import com.example.softwareproject.policy.PolicyStore;
+import com.example.softwareproject.policy.Condition;
+import com.example.softwareproject.policy.ConditionField;
+import com.example.softwareproject.policy.ConditionGroup;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The orchestrator: sources in, a ranked list out, and the degradation
+ * visible when something is missing.
+ *
+ * This is the test that proves the project's claim. `enablingAPolicyChangesTheResult`
+ * enables a policy and the list changes with no restart and no code change —
+ * which is the exit criterion for the whole contribution.
+ *
+ * Stories S-19, S-20.
+ */
+class RecommendationOrchestratorTest extends AbstractIntegrationTest {
+
+    private static final Path FIXTURES = Path.of("target", "test-fixtures");
+    private static final int DIMENSIONS = 768;
+    private static final int PRODUCTS = 10;
+    private static final UUID CUSTOMER = UUID.fromString("33333333-3333-3333-3333-333333333333");
+
+    @Autowired
+    private RecommendationOrchestrator orchestrator;
+
+    @Autowired
+    private CatalogImporter catalogImporter;
+
+    @Autowired
+    private PolicyStore policies;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void seed() throws IOException {
+        jdbc.update("DELETE FROM policy");
+        jdbc.update("DELETE FROM bpr_candidate");
+        jdbc.update("DELETE FROM interaction");
+        jdbc.update("DELETE FROM customer_profile");
+        jdbc.update("DELETE FROM customer WHERE id = ?", CUSTOMER);
+        jdbc.update("DELETE FROM product");
+
+        Files.createDirectories(FIXTURES);
+        writeCatalogue();
+        catalogImporter.importFrom(FIXTURES);
+
+        jdbc.update("""
+                INSERT INTO customer (id, email, password_hash, role)
+                VALUES (?, 'orchestration@example.invalid', 'unusable', 'CUSTOMER')
+                """, CUSTOMER);
+    }
+
+    // ------------------------------------------------------------ the basics
+
+    @Test
+    @DisplayName("A customer with no history still gets recommendations")
+    void coldStartStillReturnsSomething() {
+        // No profile, so the visual source is empty. No BPR rows, so that is
+        // empty too. Popularity carries the request on its own, with no
+        // branch anywhere testing whether this customer is new.
+        Recommendations result = orchestrator.recommend(CUSTOMER, 10);
+
+        assertFalse(result.products().isEmpty());
+        assertEquals(List.of(Candidate.Source.POPULARITY), result.sourcesUsed());
+        assertTrue(result.degraded(), "two of three sources returned nothing");
+    }
+
+    @Test
+    @DisplayName("The most purchased product leads when popularity is the only source")
+    void popularityOrdersTheResult() {
+        assertEquals("p-high", orchestrator.recommend(CUSTOMER, 10).products().get(0));
+    }
+
+    @Test
+    @DisplayName("The limit is respected")
+    void limitIsRespected() {
+        assertEquals(2, orchestrator.recommend(CUSTOMER, 2).products().size());
+    }
+
+    @Test
+    @DisplayName("An empty catalogue gives an empty list, not an exception")
+    void emptyCatalogueIsNotAnError() {
+        // A degraded recommender is not a broken service. Returning an error
+        // here would hide the cause and make a working fallback look like a
+        // crash.
+        jdbc.update("DELETE FROM product");
+
+        Recommendations result = orchestrator.recommend(CUSTOMER, 10);
+
+        assertTrue(result.products().isEmpty());
+        assertTrue(result.degraded());
+        assertEquals("NO_CANDIDATES", result.reason());
+    }
+
+    // -------------------------------------------------- the point of it all
+
+    @Test
+    @DisplayName("Enabling a policy changes the result, with no code change and no restart")
+    void enablingAPolicyChangesTheResult() {
+        List<String> before = orchestrator.recommend(CUSTOMER, 10).products();
+        assertTrue(before.contains("p-high"));
+
+        policies.save(new Policy("no-upper-body", "Exclude upper body",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(new Condition(ConditionField.PRODUCT_GROUP,
+                        Condition.Operator.EQ, "Garment Upper body")),
+                PolicyAction.exclude()));
+
+        List<String> after = orchestrator.recommend(CUSTOMER, 10).products();
+
+        assertFalse(after.contains("p-high"), "the excluded product must be gone");
+        assertTrue(after.contains("p-low"), "everything else must remain");
+    }
+
+    @Test
+    @DisplayName("A disabled policy has no effect")
+    void disabledPolicyDoesNothing() {
+        policies.save(new Policy("not-yet", "Exclude upper body",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, false,
+                ConditionGroup.all(new Condition(ConditionField.PRODUCT_GROUP,
+                        Condition.Operator.EQ, "Garment Upper body")),
+                PolicyAction.exclude()));
+
+        assertTrue(orchestrator.recommend(CUSTOMER, 10).products().contains("p-high"));
+    }
+
+    @Test
+    @DisplayName("A soft policy reorders without removing")
+    void softPolicyReorders() {
+        List<String> before = orchestrator.recommend(CUSTOMER, 20).products();
+        assertEquals("p-low", before.get(before.size() - 1), "p-low starts last");
+
+        policies.save(boostLowerBody("favour-lower", 0.2));
+
+        List<String> after = orchestrator.recommend(CUSTOMER, 20).products();
+
+        assertTrue(after.indexOf("p-low") < before.indexOf("p-low"),
+                "the boosted product must rise: " + after);
+        assertTrue(after.indexOf("p-low") < after.indexOf("p-mid"),
+                "a boost at the cap clears a product one rank above it: " + after);
+        assertEquals(before.size(), after.size(), "a soft policy removes nothing");
+        assertTrue(after.contains("p-high"), "a soft policy removes nothing");
+    }
+
+    @Test
+    @DisplayName("A boost above the cap is clamped, so a soft policy cannot dictate the order")
+    void boostAboveTheCapIsClamped() {
+        // Two magnitudes, both above ADJUSTMENT_CAP, must produce the same
+        // list. That is the whole observable content of the clamp: beyond the
+        // cap, a larger number buys nothing.
+        policies.save(boostLowerBody("favour-lower", RecommendationOrchestrator.ADJUSTMENT_CAP * 2));
+        List<String> doubled = orchestrator.recommend(CUSTOMER, 20).products();
+
+        jdbc.update("DELETE FROM policy");
+        policies.save(boostLowerBody("favour-lower", 1.0));
+        List<String> maximal = orchestrator.recommend(CUSTOMER, 20).products();
+
+        assertEquals(doubled, maximal, "past the cap the magnitude stops mattering");
+        assertEquals("p-high", maximal.get(0),
+                "the most popular product still leads: a soft policy adjusts relevance, "
+                        + "it does not replace it");
+    }
+
+    private Policy boostLowerBody(String id, double magnitude) {
+        return new Policy(id, "Favour lower body",
+                Policy.Scope.CANDIDATE, Policy.Type.SOFT, 10, true,
+                ConditionGroup.all(new Condition(ConditionField.PRODUCT_GROUP,
+                        Condition.Operator.EQ, "Garment Lower body")),
+                PolicyAction.boost(magnitude));
+    }
+
+    @Test
+    @DisplayName("Every policy effect is attributed")
+    void effectsAreAttributed() {
+        policies.save(new Policy("no-upper-body", "Exclude upper body",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(new Condition(ConditionField.PRODUCT_GROUP,
+                        Condition.Operator.EQ, "Garment Upper body")),
+                PolicyAction.exclude()));
+
+        Recommendations result = orchestrator.recommend(CUSTOMER, 10);
+
+        assertTrue(result.applications().stream()
+                        .anyMatch(a -> a.policyId().equals("no-upper-body")
+                                && a.productId().equals("p-high")),
+                result.applications().toString());
+    }
+
+    // ------------------------------------------------------- source selection
+
+    @Test
+    @DisplayName("A pre-retrieval policy removes a source, and the response says so")
+    void preRetrievalPolicyDisablesASource() {
+        policies.save(new Policy("no-popularity", "Turn popularity off",
+                Policy.Scope.PRE_RETRIEVAL, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(new Condition(ConditionField.USER_INTERACTION_COUNT,
+                        Condition.Operator.GTE, 0)),
+                PolicyAction.disableSource(List.of(Candidate.Source.POPULARITY))));
+
+        Recommendations result = orchestrator.recommend(CUSTOMER, 10);
+
+        assertTrue(result.products().isEmpty(),
+                "every source is now either disabled or empty");
+        assertTrue(result.degraded());
+        assertFalse(result.sourcesUsed().contains(Candidate.Source.POPULARITY));
+    }
+
+    // ---------------------------------------------------------------- fixture
+
+    /**
+     * Ten products, because the pool size decides whether a capped boost is
+     * observable at all. Rank fusion scores by rank and rescales to [0,1], so
+     * with three products the gap between neighbours is 0.49 and nothing
+     * below the cap can move; with ten it is around 0.1 and a boost at the
+     * cap crosses one or two places. The fixture size is part of what this
+     * test asserts, not an arbitrary number.
+     *
+     * p-high is the only upper-body product and p-low the only lower-body
+     * one, so the policies in these tests each match exactly one product.
+     */
+    private void writeCatalogue() throws IOException {
+        StringBuilder catalogue = new StringBuilder();
+        catalogue.append(product("p-high", "Top", "Vest top", "Garment Upper body", 100));
+        for (int i = 1; i <= 7; i++) {
+            catalogue.append(product("f-%02d".formatted(i), "Filler " + i, "Socks",
+                    "Socks & Tights", 100 - (i * 10)));
+        }
+        catalogue.append(product("p-mid", "Scarf", "Scarf", "Accessories", 20));
+        catalogue.append(product("p-low", "Shorts", "Shorts", "Garment Lower body", 5));
+
+        Files.writeString(FIXTURES.resolve("products.jsonl"), catalogue.toString(),
+                StandardCharsets.UTF_8);
+
+        ByteBuffer buffer = ByteBuffer.allocate(PRODUCTS * DIMENSIONS * Float.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        for (int row = 0; row < PRODUCTS; row++) {
+            for (int d = 0; d < DIMENSIONS; d++) {
+                buffer.putFloat(d == row ? 1.0f : 0.0f);
+            }
+        }
+        Files.write(FIXTURES.resolve("product_vectors.bin"), buffer.array());
+    }
+
+    private String product(String id, String name, String type, String group, int purchases) {
+        return """
+                {"id":"%s","name":"%s","product_type":"%s","product_group":"%s",\
+                "colour_group":"Black","department":"Jersey Basic",\
+                "detail_description":"A product.","purchase_count":%d}
+                """.formatted(id, name, type, group, purchases);
+    }
+}
