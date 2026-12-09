@@ -105,7 +105,6 @@ Rules:
     tested without Spring, not whether the package imports it.
 - No cross-package access to another package's internals. Talk through its
   public service interface.
-- `mlclient` contains DTOs and HTTP calls only — never business rules.
 
 ## 2b. Request and response types
 
@@ -151,11 +150,16 @@ invisible until something downstream changes:
 
 ## 3a. Retrieval and profile rules (settled)
 
-**Candidate retrieval is behind an interface.** Define `CandidateRetriever` with
-two implementations — brute-force cosine similarity and FAISS — selected by
-configuration. Both must be kept working and both must be benchmarked; the
-evaluation reports measured latency for each at this catalogue size. Neither is
-hard-wired into the orchestrator.
+**Candidate retrieval is behind an interface.** `CandidateSource` has one
+implementation per source, resolved by the orchestrator; no source is
+hard-wired into it.
+
+**There is no FAISS implementation**, decided 2026-12-08 against a
+measurement. A brute-force scan of the whole catalogue — 4,982 products at 768
+dimensions — measures 2.29 ms at the median and 2.56 ms at p95 over 1,000
+warmed runs, against the 500 ms p95 target in section 7. An index would
+optimise something that is not a cost. The evaluation reports that
+measurement; it does not compare two retrievers, because only one exists.
 
 **Customer profiles are stored, not recomputed per request.** The profile row
 holds `profile_vector`, `last_updated` and `interaction_count`. On a new
@@ -225,9 +229,11 @@ implementation is wrong.
   only retrieves candidates, applies policies, and ranks.
 - Explanations are generated asynchronously and cached. They never block a
   recommendation response.
-- Graceful degradation: if the ML service or the LLM is unavailable, the system
-  still returns recommendations via configured fallbacks, and says so in the
-  response metadata.
+- Graceful degradation: if a candidate source returns nothing, times out or
+  fails, the system still returns recommendations from the sources that did,
+  and says so in the response metadata. `POPULARITY` is the floor and depends
+  on nothing but the database. The same applies when the LLM is unavailable:
+  explanations fall back to templates and the response says so.
 - Structured logging with a correlation id per request. Policy decisions,
   source failures, and job transitions are all logged.
 - Centralized error handling. No stack traces in API responses.
@@ -339,7 +345,7 @@ there is one description of the increment and not two that can disagree.
 |---|---|
 | Customers imported | 2,000 |
 | Visual model | Plain ViT-B/16 (not fine-tuned) |
-| FAISS | Kept, behind `CandidateRetriever`, alongside brute force; both benchmarked |
+| FAISS | Dropped 2026-12-08 against a measurement: brute force is 2.29 ms median at this catalogue size. See section 3a |
 | Customer profiles | Stored, incrementally updated, nightly reconciliation job |
 | Migration tool | Flyway (plain SQL, Postgres only) |
 | Java version | 21 |
