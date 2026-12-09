@@ -13,7 +13,11 @@ public record PolicyApplication(
         Double value) {
 
     public enum Effect {
-        EXCLUDED, BOOSTED, PENALIZED, SOURCE_ENABLED, SOURCE_DISABLED, CAPPED, OVERRIDDEN
+        // No OVERRIDDEN: a cap that lost to another cap is about a policy
+        // and a whole request, not a product, so it is a
+        // PostRankingEvaluation.CapOverride instead. Same reasoning as
+        // SourceSelection.SourceEffect.
+        EXCLUDED, BOOSTED, PENALIZED, SOURCE_ENABLED, SOURCE_DISABLED, CAPPED
     }
 
     public static PolicyApplication excluded(String productId, String policyId) {

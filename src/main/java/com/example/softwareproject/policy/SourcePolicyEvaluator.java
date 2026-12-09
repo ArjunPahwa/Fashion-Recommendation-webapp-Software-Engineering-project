@@ -27,8 +27,7 @@ public class SourcePolicyEvaluator {
      * the order the store happened to return rows, which changes the first
      * time someone adds an index.
      */
-    private static final Comparator<Policy> EVALUATION_ORDER =
-            Comparator.comparingInt(Policy::priority).thenComparing(Policy::id);
+    private static final Comparator<Policy> EVALUATION_ORDER = Policy.EVALUATION_ORDER;
 
     /**
      * @param configured the sources the deployment offers
