@@ -71,6 +71,10 @@ final class ConditionEvaluator {
     }
 
     private static boolean matchesSource(Condition condition, Candidate candidate) {
+        if (candidate == null) {
+            // No candidate to have provenance: evaluated before retrieval.
+            return false;
+        }
         List<Candidate.Source> sources = candidate.provenance().stream()
                 .map(Candidate.SourceHit::source)
                 .toList();
@@ -90,7 +94,12 @@ final class ConditionEvaluator {
     private static Object resolve(
             ConditionField field, Candidate candidate, EvaluationContext context) {
 
-        Candidate.Product product = candidate.product();
+        // Null-safe on the candidate as well as the context. A PRE_RETRIEVAL
+        // policy is evaluated before anything has been retrieved, so there is
+        // no candidate at all, and this class's contract is that it never
+        // throws. A product field then resolves to null and its condition is
+        // false, which is the same answer an absent attribute gives.
+        Candidate.Product product = candidate == null ? null : candidate.product();
         EvaluationContext.User user = context == null ? null : context.user();
         EvaluationContext.Request request = context == null ? null : context.request();
 
@@ -119,8 +128,9 @@ final class ConditionEvaluator {
             case PRODUCT_PURCHASED_BY_USER -> product == null ? null : product.purchasedByUser();
             case PRODUCT_IN_WISHLIST -> product == null ? null : product.inWishlist();
 
-            case CANDIDATE_SOURCE_RANK -> candidate.provenance().isEmpty()
-                    ? null : candidate.bestRank();
+            case CANDIDATE_SOURCE_RANK ->
+                    candidate == null || candidate.provenance().isEmpty()
+                            ? null : candidate.bestRank();
             case CANDIDATE_SOURCE_SCORE -> bestRankedScore(candidate);
 
             // Handled before resolution; listed so the switch stays exhaustive
@@ -130,6 +140,9 @@ final class ConditionEvaluator {
     }
 
     private static Double bestRankedScore(Candidate candidate) {
+        if (candidate == null) {
+            return null;
+        }
         return candidate.provenance().stream()
                 .min((left, right) -> Integer.compare(left.rank(), right.rank()))
                 .map(Candidate.SourceHit::rawScore)
