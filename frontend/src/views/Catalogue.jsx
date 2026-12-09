@@ -1,3 +1,4 @@
+import ProductImage from './ProductImage.jsx';
 import { useEffect, useState } from 'react';
 import { products } from '../api.js';
 
@@ -34,6 +35,7 @@ export default function Catalogue() {
       <div className="grid">
         {items.map((item) => (
           <article className="card" key={item.id}>
+            <ProductImage productId={item.id} name={item.name} />
             <h3>{item.name}</h3>
             <p className="meta">{item.productGroup} · {item.colourGroup}</p>
             <p className="rank">{item.purchaseCount} purchases</p>

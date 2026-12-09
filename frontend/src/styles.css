@@ -144,3 +144,21 @@ table.policies code { font-size: 13px; }
 }
 .attribution h2 { font-size: 14px; margin: 0 0 8px; }
 .attribution ul { margin: 0; padding-left: 18px; color: var(--muted); }
+
+.thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  background: #ececf1;
+}
+
+.thumb.empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}

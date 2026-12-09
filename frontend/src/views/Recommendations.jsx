@@ -1,3 +1,4 @@
+import ProductImage from './ProductImage.jsx';
 import { useEffect, useState } from 'react';
 import { recommendations } from '../api.js';
 import { isAdmin } from '../session.js';
@@ -47,6 +48,7 @@ export default function Recommendations() {
             {items.map((item, index) => (
               <article className="card" key={item.id}>
                 <p className="rank">#{index + 1}</p>
+                <ProductImage productId={item.id} name={item.name} />
                 <h3>{item.name}</h3>
                 <p className="meta">{item.productGroup} · {item.colourGroup}</p>
               </article>

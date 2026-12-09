@@ -46,3 +46,18 @@ data/
 ### Frontend ###
 node_modules/
 frontend/dist/
+
+### Product images — never committed ###
+# The H&M image set is part of a dataset licensed for non-commercial academic
+# use and must not be redistributed. It is read from a directory named in
+# configuration (app.catalog.images) and stays outside version control, for
+# the same reason data/ does. Committing ~105,000 product photographs to a
+# public repository cannot be undone by a later commit.
+images/
+*.jpg
+*.jpeg
+
+### Local configuration ###
+# .env holds local secrets (the JWT signing key) and machine-specific paths.
+# .env.example is committed in its place and carries no real values.
+.env
