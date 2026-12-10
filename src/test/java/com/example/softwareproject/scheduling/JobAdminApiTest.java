@@ -55,13 +55,14 @@ class JobAdminApiTest extends AbstractIntegrationTest {
         // JobSchedulerTest's own definitions, if it ran first in this JVM.
         jdbc.update("UPDATE job_definition SET depends_on = NULL WHERE name LIKE 'TEST_%'");
         jdbc.update("DELETE FROM job_definition WHERE name LIKE 'TEST_%'");
-        // Back to what the migrations seed: the imports disabled and
-        // unscheduled, reconciliation nightly (V10).
+        // Back to V5's seed, every job disabled and unscheduled, which is
+        // the state V10 starts from. seededDefinitions applies V10 itself:
+        // restoring V10's result here would let it test this reset rather
+        // than the migration, which is what it did until the reviewer found
+        // it.
         jdbc.update("""
                 UPDATE job_definition
-                   SET enabled = (name = 'PROFILE_RECONCILIATION'),
-                       cron_expression = CASE name WHEN 'PROFILE_RECONCILIATION' THEN '0 0 3 * * *' END,
-                       last_succeeded_at = NULL,
+                   SET enabled = false, cron_expression = NULL, last_succeeded_at = NULL,
                        version = 0, max_attempts = 3, backoff_seconds = 60,
                        depends_on = CASE name WHEN 'CUSTOMER_IMPORT' THEN 'CATALOGUE_IMPORT' END
                  WHERE name IN ('CATALOGUE_IMPORT', 'CUSTOMER_IMPORT', 'PROFILE_RECONCILIATION')
@@ -82,6 +83,7 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     @DisplayName("The import jobs are seeded disabled and reconciliation nightly at 03:00 UTC, with customer"
             + " import depending on the catalogue, and time limits at ten times the measured maximum")
     void seededDefinitions() throws Exception {
+        applyV10();
         mockMvc.perform(get(JOBS).header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
@@ -239,6 +241,25 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 "UPDATE job_definition SET max_attempts = 11 WHERE name = 'PROFILE_RECONCILIATION'"));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE job_definition SET backoff_seconds = 3601 WHERE name = 'PROFILE_RECONCILIATION'"));
+    }
+
+    @Test
+    @DisplayName("V10 leaves a reconciliation schedule an administrator has set alone")
+    void v10LeavesAnAdministratorsScheduleAlone() throws Exception {
+        jdbc.update("UPDATE job_definition SET cron_expression = '0 30 2 * * *' WHERE name = 'PROFILE_RECONCILIATION'");
+
+        applyV10();
+
+        assertEquals(Boolean.FALSE, jdbc.queryForObject(
+                "SELECT enabled FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'", Boolean.class));
+        assertEquals("0 30 2 * * *", jdbc.queryForObject(
+                "SELECT cron_expression FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'", String.class));
+    }
+
+    /** Runs the migration's own SQL against the state it was written for. */
+    private void applyV10() throws java.io.IOException {
+        jdbc.execute(java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/main/resources/db/migration/V10__nightly_reconciliation.sql")));
     }
 
     // ---------------------------------------------------------------- helpers

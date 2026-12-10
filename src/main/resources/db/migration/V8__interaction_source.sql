@@ -1,6 +1,7 @@
 -- Defect 32: where an interaction row came from. A re-import replaced every
 -- interaction of an imported customer, so the demonstration account's likes
--- and wishlist were deleted on each CUSTOMER_IMPORT run, now on a timer. The
+-- and wishlist were deleted on each CUSTOMER_IMPORT run, which can now be
+-- scheduled (it is seeded disabled). The
 -- author's decision: fix it by provenance, not by special-casing the demo
 -- account. The importer deletes and replaces only IMPORTED rows; what a
 -- customer did in the application is LIVE and is never touched by an import.

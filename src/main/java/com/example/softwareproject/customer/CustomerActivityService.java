@@ -102,8 +102,12 @@ public class CustomerActivityService {
      * mid-run was overwritten by a vector computed without it, a first
      * profile created mid-run made one of two inserts fail and could roll the
      * whole run back, and every interaction waited for the commit. Now the
-     * two writers queue per customer for milliseconds, and a failure loses
-     * one customer rather than the run.
+     * two writers queue per customer for milliseconds, and a failure keeps
+     * the customers already reconciled. It does not skip the failing one:
+     * the exception ends the run there, so the customers after it in id order
+     * are not reached, and a retry starts again from the first. A customer
+     * that always fails therefore blocks everyone after them. Whether to
+     * skip and continue is open (the increment 6 review).
      *
      * Stops early if interrupted, which is how the scheduler abandons an
      * attempt past its time limit; the customers already done stay done.
