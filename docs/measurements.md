@@ -144,6 +144,29 @@ The first run of each job is a cold start and comes out the slowest for both
 imports. Reconciliation's slowest run is the seventh, so its spread is not
 explained by warm-up.
 
+**Reconciliation after defect 26.** Remeasured on 2026-12-10 at 15:38, under
+the same conditions, with reconciliation committing one customer at a time
+under that customer's lock. The machine record names commit `b6b3a98` with
+uncommitted changes; those changes are exactly the fix, committed next as
+`ea7fddb`.
+
+| Job | Items | min ms | p50 ms | max ms | Runs in order (ms) |
+|---|---:|---:|---:|---:|---|
+| `PROFILE_RECONCILIATION` | 2,000 profiles | 719 | 812 | 1,507 | 1,507, 1,062, 894, 823, 783, 787, 719, 759, 812, 916 |
+
+That is about 20 times faster at the median, which nobody aimed for. The
+likely explanation, not verified with a profiler: in one long transaction,
+Hibernate's persistence context kept every customer's loaded interactions,
+and each `flush()` checked the whole context, so the cost grew with the
+square of the number of customers. Per-customer transactions start each
+customer with an empty context. The other two jobs were not changed, and
+their figures from this run fall within the ranges above.
+
+The four-minute limit set in V6 was derived from the old maximum. By the
+author's rule, ten times the maximum rounded up to a whole minute, the new
+figure gives one minute. Changing it needs a migration and is left to the
+author.
+
 **Not covered: a first import.** The harness imports the data before the
 first round, so all ten runs of each import job are re-imports into a database
 that already holds every row. A first import into an empty database, which
