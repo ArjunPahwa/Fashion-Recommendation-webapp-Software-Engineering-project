@@ -109,8 +109,53 @@ have passed without proving anything:
 
 ### Reviewer
 
-*Pending:* run on `git diff main...HEAD` once PR #5 is merged, so that the
-diff holds only this increment.
+**`reviewer` agent**, run on `git diff main...HEAD` on 2026-12-10, with an
+instruction to read the test code as carefully as the production code.
+
+**Deviation from CLAUDE.md section 9a: it ran after PR #6 was opened, not
+before.** This is the third such deviation, and all three have the same
+cause: the last step of a sequence was skipped because the step before it
+looked like the end.
+
+1. Increment 5: PR #4 was merged before the review's findings were recorded.
+2. Increment 5: the review was left until after the branch's work looked finished.
+3. Increment 6: the PR was opened when the author's list reached "open it", and the review step in section 9a was not checked first.
+
+The review found no violation of the service boundary, the DTO rules or the
+security rules. No dependency was added. Most of what it found is in the
+test code.
+
+| # | Finding | Verified by | Outcome |
+|---|---|---|---|
+| 1 | `seededDefinitions` checked its own `@BeforeEach`, not migration V10. It passed with V10 deleted, because the implementation commit had edited the reset rather than letting the migration make the test pass | Reading; then breaking V10 two ways | **Fixed** (`aa038fc`). The reset restores V5's seed and the test applies V10's own SQL. A new test checks that V10 leaves an administrator's schedule alone. Both mutations of V10 now fail. Defect 33 |
+| 2 | V10 makes the suite time-dependent. Every Spring test context registers reconciliation at 03:00 UTC, so a run spanning that moment gets an extra active run | Reading; not reproduced | **Open: the author's decision.** Either don't register timers in tests, or clear the cron in test setup. Defect 34 |
+| 3 | Reconciliation's Javadoc said "a failure loses one customer rather than the run". In fact a failure stops the run, and a customer that always fails blocks every customer after it, every night | Reading | Javadoc **corrected**. Whether to skip and continue is **open: the author's decision**. Defect 35 |
+| 4 | The importer's Javadoc said its design does not block interactions for the whole run. The demo account is blocked through the history phase by the password re-hash | Reading | Javadoc **corrected** |
+| 5 | `concurrentInteractionSurvivesTheImport`: a wrong comment about where the import waits, a claim to cover "whatever order", a server-wide `pg_locks` check, and a lock left held for 60 s if an assertion failed | Reading | **Fixed**: comments narrowed, the wait observed through `pg_blocking_pids` for the browsing session, release in `finally` |
+| 6 | `interactionTakesTheCustomerLock` asserted "not done" after a 500 ms sleep, so a slow first query would pass it without any lock | Reading | **Fixed**: it observes the wait through `pg_blocking_pids`. Checked by removing the lock from `record()`: the test fails |
+| 7 | Stale comments in `JobSchedulerTest`: "no real job responds to interruption", and the listener "fires as the run reaches FAILED" | Reading | **Fixed** |
+| 8 | Test-first evidence is weaker than claimed for defect 32. The "failing test" commit `fa025aa` carries V8, the entity field, the enum and the importer's insert, and it was also red for an unrelated reason (the NOT NULL column broke `RecommendationApiTest`). `b7d4847` carries compile scaffolding | `git show --stat` | **Recorded, not rewritable**: the commits are pushed. For defect 32 the split was one `DELETE` predicate. The pair shows the order, but proves less than the other pairs |
+| 9 | Pre-existing: the HTTP import endpoint calls the importer directly, outside the scheduler's duplicate-run protection. Two overlapping imports with no demo account configured would both insert, duplicating every imported history. With a demo account configured, the demo row's UPDATE serialises them, which is accidental protection again | Reading; not reproduced | **Open: the author's decision.** Defect 36 |
+| 10 | V8's comment still said the import ran "now on a timer" | Reading | **Fixed** before any shared database applies V8 |
+| — | CLAUDE.md sections 3a and 10 describe incremental profile updates with an incremental-versus-recompute epsilon test. The code recomputes from the full history on every interaction, and its Javadoc says so | Reading | **Open: the author's decision.** This predates the increment. The document and the code disagree about what a profile update is |
+
+Smaller points, fixed: `CustomerImporter`'s unused profile repository, and
+the Ollama comment in both properties files, which had ended up heading
+unrelated settings. Smaller points, left as they are:
+
+- `ResponseTypesTest` scans only records named `*Response`;
+- the orchestrator's source executor is never shut down;
+- the test hook in `ExplanationRequests` is a mutable field on a production class.
+
+The reviewer confirmed several things as sound:
+
+- no lock cycle exists between the importer's two phases, interactions, wishlist removal and reconciliation;
+- `lockById` is `FOR NO KEY UPDATE` under Hibernate 7.4's PostgreSQL dialect;
+- the cache check after the claim closes defect 29;
+- the four explanation tests fail on the old code and leave nothing behind;
+- V8's backfill and `NOT NULL` are safe on a real database;
+- V9's and V10's guards are right;
+- the UTC cron test fails without the zone and leaves no global state.
 
 ## 5. Measurements
 
@@ -137,6 +182,12 @@ touches the request path, except defect 27's `try` around starting
 explanations.
 
 ## Still open
+
+- **Reviewer findings for the author:**
+  - test timers firing at 03:00 UTC (defect 34);
+  - reconciliation stopping at a failing customer (defect 35);
+  - overlapping imports through the HTTP endpoint (defect 36);
+  - CLAUDE.md's incremental profile model against the code's full recompute.
 
 - **The explanation measurement**, carried over from increment 5.
 - **OpenAPI documentation**, carried over from increment 5.
