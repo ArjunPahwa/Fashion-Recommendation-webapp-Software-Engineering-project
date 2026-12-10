@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.time.Duration;
 
 import static com.example.softwareproject.explanation.ExplanationRequests.Status.PENDING;
 import static com.example.softwareproject.explanation.ExplanationRequests.Status.READY;
@@ -112,6 +114,56 @@ class ExplanationRequestsTest {
                 "a prompt version change is a miss");
         assertNotEquals(base, ExplanationRequests.key(CUSTOMER, List.of(top(), other()), "v1", "other-model"));
     }
+
+    // ----------------------------------------------- short life when unavailable
+
+    @Test
+    @DisplayName("Templates made because the model was unreachable expire after a minute")
+    void unavailableResultsExpireQuickly() {
+        // explanation-validator.md section 11.5: in a demonstration where
+        // Ollama starts late, the first customers' templates must not outlive
+        // the outage by a day.
+        AtomicLong nanos = new AtomicLong();
+        ExplanationRequests requests = new ExplanationRequests(
+                new ExplanationWorkflow(unreachable, attempts::add), "test-model", manual, nanos::get);
+
+        requests.request(CUSTOMER, List.of(top()));
+        drain();
+        assertEquals(READY, requests.request(CUSTOMER, List.of(top())));
+
+        nanos.addAndGet(Duration.ofSeconds(59).toNanos());
+        assertEquals(READY, requests.request(CUSTOMER, List.of(top())), "still cached within the minute");
+
+        nanos.addAndGet(Duration.ofSeconds(2).toNanos());
+        assertEquals(PENDING, requests.request(CUSTOMER, List.of(top())),
+                "after a minute the model is asked again");
+    }
+
+    @Test
+    @DisplayName("Explanations the model did produce keep the full lifetime")
+    void generatedResultsKeepTheirLifetime() {
+        AtomicLong nanos = new AtomicLong();
+        ExplanationRequests requests = new ExplanationRequests(
+                new ExplanationWorkflow(model, attempts::add), "test-model", manual, nanos::get);
+
+        requests.request(CUSTOMER, List.of(top()));
+        drain();
+        nanos.addAndGet(Duration.ofHours(23).toNanos());
+
+        assertEquals(READY, requests.request(CUSTOMER, List.of(top())));
+    }
+
+    private final ExplanationModel unreachable = new ExplanationModel() {
+        @Override
+        public String name() {
+            return "test-model";
+        }
+
+        @Override
+        public String generate(String prompt) throws ModelUnavailableException {
+            throw new ModelUnavailableException("connection refused", null);
+        }
+    };
 
     private void drain() {
         while (!queued.isEmpty()) {

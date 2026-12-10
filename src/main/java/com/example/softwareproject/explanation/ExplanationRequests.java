@@ -2,6 +2,7 @@ package com.example.softwareproject.explanation;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +45,11 @@ public final class ExplanationRequests {
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
     public ExplanationRequests(ExplanationWorkflow workflow, String modelName, Executor executor) {
+        this(workflow, modelName, executor, Ticker.systemTicker());
+    }
+
+    /** With the cache's clock supplied, so a test can move time. */
+    ExplanationRequests(ExplanationWorkflow workflow, String modelName, Executor executor, Ticker ticker) {
         this.workflow = workflow;
         this.modelName = modelName;
         this.executor = executor;
