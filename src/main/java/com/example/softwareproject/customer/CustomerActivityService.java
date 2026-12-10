@@ -119,13 +119,26 @@ public class CustomerActivityService {
             if (Thread.currentThread().isInterrupted()) {
                 break;
             }
-            perCustomer.executeWithoutResult(status -> {
-                lock(id);
-                recomputeProfile(id);
-            });
+            reconcile(id);
             reconciled++;
         }
         return reconciled;
+    }
+
+    /**
+     * One customer's profile, recomputed from their whole stored history in a
+     * transaction of its own under their lock. The only way a profile is
+     * written outside an interaction: reconciliation and the importer both
+     * come here (defects 26 and 31), so there is one definition of a profile
+     * and one locking rule, not three.
+     *
+     * @return whether the customer has a profile afterwards
+     */
+    boolean reconcile(UUID customerId) {
+        return Boolean.TRUE.equals(perCustomer.execute(status -> {
+            lock(customerId);
+            return recomputeProfile(customerId);
+        }));
     }
 
     /**
@@ -144,7 +157,7 @@ public class CustomerActivityService {
      * zeros, which is also what happens when the last wishlisted product is
      * removed.
      */
-    private void recomputeProfile(UUID customerId) {
+    private boolean recomputeProfile(UUID customerId) {
         // The delete above is queued in the persistence context; the profile
         // must be computed from what the database will actually hold, so the
         // pending changes are flushed before the history is read back. The
@@ -162,7 +175,7 @@ public class CustomerActivityService {
 
         if (vector.isEmpty()) {
             profiles.findById(customerId).ifPresent(profiles::delete);
-            return;
+            return false;
         }
         CustomerProfile profile = profiles.findById(customerId).orElse(null);
         if (profile == null) {
@@ -171,6 +184,7 @@ public class CustomerActivityService {
             profile.update(vector.get(), history.size());
             profiles.save(profile);
         }
+        return true;
     }
 
     private Customer require(UUID customerId) {

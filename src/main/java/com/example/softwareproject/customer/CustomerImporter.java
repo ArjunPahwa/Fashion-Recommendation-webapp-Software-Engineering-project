@@ -1,15 +1,14 @@
 package com.example.softwareproject.customer;
 
-import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.ProductRepository;
-import com.example.softwareproject.catalog.ProductVectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +21,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -50,31 +48,69 @@ public class CustomerImporter {
     private final CustomerRepository customers;
     private final CustomerProfileRepository profiles;
     private final ProductRepository products;
-    private final CatalogImporter catalog;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbc;
-    private final ProfileCalculator calculator;
+    private final CustomerActivityService activity;
+    private final TransactionTemplate historyPhase;
     private final String demoEmail;
     private final String demoPassword;
 
     CustomerImporter(CustomerRepository customers, CustomerProfileRepository profiles,
-                     ProductRepository products, CatalogImporter catalog,
+                     ProductRepository products,
                      PasswordEncoder passwordEncoder, JdbcTemplate jdbc,
+                     CustomerActivityService activity, PlatformTransactionManager transactions,
                      @Value("${app.demo.customer-email:}") String demoEmail,
                      @Value("${app.demo.customer-password:}") String demoPassword) {
         this.customers = customers;
         this.profiles = profiles;
         this.products = products;
-        this.catalog = catalog;
         this.passwordEncoder = passwordEncoder;
         this.jdbc = jdbc;
-        this.calculator = new ProfileCalculator(ProfileWeights.defaults());
+        this.activity = activity;
+        this.historyPhase = new TransactionTemplate(transactions);
         this.demoEmail = demoEmail;
         this.demoPassword = demoPassword;
     }
 
-    @Transactional
+    /**
+     * Two phases (defect 31, by the author's decision). The customers, their
+     * imported history and the BPR lists are written in one transaction, so a
+     * failure there leaves the previous import intact. Profiles are then
+     * recomputed one customer at a time, each in its own transaction under
+     * that customer's lock, from the history the database holds: the imported
+     * rows just committed and any LIVE rows the customer made.
+     *
+     * Not a lock per customer inside the first transaction: that would hold
+     * every lock until the commit and block interactions for the whole run.
+     * The cost is that a failure in the second phase leaves some profiles as
+     * they were, which the next reconciliation corrects.
+     */
     public ImportSummary importFrom(Path directory) {
+        Phase written = historyPhase.execute(status -> writeHistory(directory));
+
+        int profilesWritten = 0;
+        for (UUID id : written.customerIds()) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            if (activity.reconcile(id)) {
+                profilesWritten++;
+            }
+        }
+
+        log.info("Imported {} customers, {} interactions, {} profiles from {}; "
+                        + "{} interactions skipped for products not in the catalogue",
+                written.customerIds().size(), written.interactions(), profilesWritten, directory,
+                written.skipped());
+
+        return new ImportSummary(written.customerIds().size(), written.interactions(), profilesWritten,
+                written.skipped(), written.bprCandidates());
+    }
+
+    private record Phase(List<UUID> customerIds, int interactions, int skipped, int bprCandidates) {
+    }
+
+    private Phase writeHistory(Path directory) {
         if (products.count() == 0) {
             throw new IllegalStateException(
                     "The catalogue is empty. Import products before customers: every "
@@ -116,16 +152,10 @@ public class CustomerImporter {
         customers.flush();
 
         int interactionsWritten = writeInteractions(imported, history.byCustomer());
-        int profilesWritten = writeProfiles(imported, history.byCustomer());
         int bprWritten = writeBprCandidates(directory, imported);
 
-        log.info("Imported {} customers, {} interactions, {} profiles from {}; "
-                        + "{} interactions skipped for products not in the catalogue",
-                imported.size(), interactionsWritten, profilesWritten, directory,
-                history.skipped());
-
-        return new ImportSummary(imported.size(), interactionsWritten, profilesWritten,
-                history.skipped(), bprWritten);
+        return new Phase(imported.stream().map(Customer::getId).toList(),
+                interactionsWritten, history.skipped(), bprWritten);
     }
 
     // ------------------------------------------------------------------ parts
@@ -171,36 +201,6 @@ public class CustomerImporter {
                 VALUES (?, ?, ?, ?, 'IMPORTED')
                 """, rows);
         return rows.size();
-    }
-
-    private int writeProfiles(List<Customer> imported,
-                              Map<String, List<CustomerInteraction>> history) {
-        ProductVectors vectors = catalog.vectors();
-        Instant now = Instant.now();
-        int written = 0;
-
-        for (Customer customer : imported) {
-            List<CustomerInteraction> interactions =
-                    history.getOrDefault(customer.getSourceCustomerId(), List.of());
-            Optional<float[]> vector = calculator.compute(interactions, vectors, now);
-            if (vector.isEmpty()) {
-                // No usable history. No row at all rather than a vector of
-                // zeros, which would make this customer equally similar to
-                // everything.
-                profiles.findById(customer.getId()).ifPresent(profiles::delete);
-                continue;
-            }
-            CustomerProfile profile = profiles.findById(customer.getId()).orElse(null);
-            if (profile == null) {
-                profiles.save(new CustomerProfile(
-                        customer.getId(), vector.get(), interactions.size()));
-            } else {
-                profile.update(vector.get(), interactions.size());
-                profiles.save(profile);
-            }
-            written++;
-        }
-        return written;
     }
 
     // --------------------------------------------------------------- reading
