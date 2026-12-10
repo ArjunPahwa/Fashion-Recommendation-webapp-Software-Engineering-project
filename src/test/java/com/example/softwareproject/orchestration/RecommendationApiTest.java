@@ -143,7 +143,14 @@ class RecommendationApiTest extends AbstractIntegrationTest {
         String forged = body(get("/api/recommendations?customerId=" + UUID.randomUUID())
                 .header("Authorization", "Bearer " + token));
 
-        assertEquals(mine, forged);
+        // explanationStatus is left out of the comparison: the first request
+        // starts generation and the second may find it finished, which is a
+        // change in time, not in whose recommendations these are.
+        assertEquals(withoutExplanationStatus(mine), withoutExplanationStatus(forged));
+    }
+
+    private static String withoutExplanationStatus(String body) {
+        return body.replaceAll(",?\"explanationStatus\":\"[A-Z]+\"", "");
     }
 
     // ------------------------------------------------------------ attribution

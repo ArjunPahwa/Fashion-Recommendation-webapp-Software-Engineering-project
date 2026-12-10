@@ -44,8 +44,10 @@ class ExplanationRequestsTest {
         }
     };
 
+    private final List<AttemptRecord> attempts = new java.util.ArrayList<>();
+
     private final ExplanationRequests requests =
-            new ExplanationRequests(new ExplanationWorkflow(model, attempt -> { }), "test-model", manual);
+            new ExplanationRequests(new ExplanationWorkflow(model, attempts::add), "test-model", manual);
 
     @Test
     @DisplayName("A first request is PENDING and returns without generating")
@@ -92,7 +94,10 @@ class ExplanationRequestsTest {
         assertEquals(PENDING, requests.request(CUSTOMER, List.of(afterPurchase)));
         drain();
 
-        assertEquals(2, calls.get());
+        // Counted as generations (first attempts), not model calls: the
+        // scripted model still answers with the old count, which the
+        // validator rightly rejects and retries.
+        assertEquals(2, attempts.stream().filter(attempt -> attempt.attempt() == 1).count());
     }
 
     @Test
