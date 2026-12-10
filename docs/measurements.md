@@ -122,6 +122,11 @@ The first run of each job is a cold start and comes out the slowest for both
 imports. Reconciliation's slowest run is the seventh, so its spread is not
 explained by warm-up.
 
+**Not covered: a first import.** The harness imports the data before the
+first round, so all ten runs of each import job are re-imports into a database
+that already holds every row. A first import into an empty database, which
+inserts rows rather than matching existing ones, was not measured.
+
 **What this means for `max_duration_ms`.** The seeded limits (5, 10 and 10
 minutes) are about 820, 180 and 32 times the observed maximum. They would
 catch a hung job, but only after waiting minutes longer than any real run
