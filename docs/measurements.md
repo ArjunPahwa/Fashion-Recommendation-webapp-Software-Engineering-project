@@ -79,6 +79,14 @@ JVM: 200 warm-up requests, then 1,000 measured.
 Stage percentiles do not add up to the total's percentile, because each one
 comes from its own distribution.
 
+**These figures predate concurrent retrieval.** They were measured at
+`13316c6`, when the sources ran one after another. Since defect 22 was fixed,
+the sources run concurrently on virtual threads, each within a time limit. A
+rerun on the current commit is owed before these numbers describe the code
+as it stands. The expected direction is a retrieval stage close to the
+slowest single source rather than the sum of all three, but that is an
+expectation, not a measurement.
+
 **Against the target.** With policies enabled, the whole request's p95 is
 15.1 ms, about 3% of the 500 ms budget. The sources run one after another,
 not concurrently. At this catalogue size, running them concurrently would save
@@ -173,4 +181,4 @@ anything.
 
 - **A larger explanation model.** The explanation measurement in section 4 covers `qwen2.5:3b` only. `qwen2.5:7b`, the earlier default, will not be measured: the 3b was already installed, and the author judged the 7b download not worth the time. So there will be no comparison showing whether a stronger model trips the validator less often, and the validator's sensitivity will be shown on one model only.
 - **Concurrent load.** Every latency figure is one request at a time. The project runs on one machine for one demonstrator, and CLAUDE.md section 8 rules out multiple instances. Throughput under concurrent users was not measured and is not claimed.
-- **Per-source timeouts.** The orchestrator calls its sources in process, so no source timeout triggered and none was measured. CLAUDE.md section 1 records why there is no network boundary.
+- **Per-source timeouts.** The limits (140 ms per source, 150 ms in all; orchestrator design section 5.0) were derived from the retrieval maxima in section 2. How often they trigger under real conditions has not been measured: in the 1,000 measured requests, no source came near them.

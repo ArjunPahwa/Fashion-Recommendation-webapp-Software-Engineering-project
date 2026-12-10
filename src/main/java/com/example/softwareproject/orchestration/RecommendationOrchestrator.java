@@ -1,8 +1,5 @@
 package com.example.softwareproject.orchestration;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
-import java.time.Duration;
 import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductResponse;
@@ -20,9 +17,12 @@ import com.example.softwareproject.policy.SourcePolicyEvaluator;
 import com.example.softwareproject.policy.SourceSelection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -30,6 +30,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Turns a customer and a limit into a ranked list of products.
@@ -83,6 +90,14 @@ public class RecommendationOrchestrator {
     private final Duration sourceTimeout;
     private final Duration retrievalBudget;
 
+    /**
+     * Sources run concurrently on virtual threads (orchestrator.md section
+     * 5). Shared rather than one per request: closing a per-request executor
+     * would wait for a source that has hung, which is the wait the time limit
+     * exists to avoid.
+     */
+    private final ExecutorService sourceWorkers = Executors.newVirtualThreadPerTaskExecutor();
+
     @Autowired
     RecommendationOrchestrator(List<CandidateSource> sources, PolicyStore policies,
                                CustomerContextQueries customers, CatalogQueries catalogue,
@@ -120,14 +135,18 @@ public class RecommendationOrchestrator {
                 enabled, context);
         mark = lap(stages, "source_selection", mark);
 
+        Set<Candidate.Source> failedSources = EnumSet.noneOf(Candidate.Source.class);
         Map<Candidate.Source, List<SourceCandidate>> retrieved =
-                retrieve(customerId, selection.sources(), customer, stages);
+                retrieve(customerId, selection.sources(), customer, stages, failedSources);
         mark = System.nanoTime();
 
+        // Enum order throughout, so the metadata is deterministic whatever
+        // order the sources finished in.
         List<Candidate.Source> used = new ArrayList<>();
         List<Candidate.Source> empty = new ArrayList<>();
+        List<Candidate.Source> failed = new ArrayList<>(failedSources);
         for (Candidate.Source source : Candidate.Source.values()) {
-            if (!selection.sources().contains(source)) {
+            if (!selection.sources().contains(source) || failedSources.contains(source)) {
                 continue;
             }
             (retrieved.getOrDefault(source, List.of()).isEmpty() ? empty : used).add(source);
@@ -140,7 +159,7 @@ public class RecommendationOrchestrator {
             // failure, not an error. Returning one is what lets the response
             // say why, which a 500 would hide.
             return new Recommendations(List.of(), List.of(), List.of(), List.copyOf(used),
-                    List.copyOf(empty), List.of(), true, "NO_CANDIDATES",
+                    List.copyOf(empty), List.copyOf(failed), true, "NO_CANDIDATES",
                     java.util.Collections.unmodifiableMap(stages));
         }
 
@@ -164,16 +183,17 @@ public class RecommendationOrchestrator {
         List<PolicyApplication> applications = new ArrayList<>(evaluation.applications());
         applications.addAll(selected.applications());
 
-        boolean degraded = !empty.isEmpty() || products.isEmpty();
+        boolean degraded = !empty.isEmpty() || !failed.isEmpty() || products.isEmpty();
         String reason = products.isEmpty() ? "NO_CANDIDATES"
+                : !failed.isEmpty() ? "SOURCE_FAILED"
                 : empty.isEmpty() ? null : "SOURCE_EMPTY";
 
         if (degraded) {
-            log.info("Degraded recommendation for {}: used {}, empty {}, reason {}",
-                    customerId, used, empty, reason);
+            log.info("Degraded recommendation for {}: used {}, empty {}, failed {}, reason {}",
+                    customerId, used, empty, failed, reason);
         }
         return new Recommendations(products, List.copyOf(applications), selected.overrides(),
-                List.copyOf(used), List.copyOf(empty), List.of(), degraded, reason,
+                List.copyOf(used), List.copyOf(empty), List.copyOf(failed), degraded, reason,
                 java.util.Collections.unmodifiableMap(stages));
     }
 
@@ -185,32 +205,66 @@ public class RecommendationOrchestrator {
     }
 
     /**
-     * Invokes each selected source.
+     * Invokes the selected sources concurrently, each within its time limit
+     * and all within the retrieval budget (orchestrator.md section 5). A
+     * source that throws or runs out of time is added to {@code failed},
+     * logged, and left out of fusion: not an error for the request (section
+     * 5.1, defect 22).
      *
-     * orchestrator.md section 5.1 also specifies a floor: if nothing is
-     * produced, call POPULARITY directly, bypassing the configured set. That
-     * is deliberately **not** done when POPULARITY was not selected. The
-     * floor exists to survive a source failing, not to overrule an
-     * administrator who turned a source off; overriding a policy would make
-     * the configuration lie about what it does. With every source in-process
-     * there is no failure path yet for the floor to guard, so it is not
-     * implemented rather than implemented untested.
+     * Section 5.1 also specifies a floor: if nothing is produced, call
+     * POPULARITY directly, bypassing the configured set. That is deliberately
+     * not done when POPULARITY was not selected. The floor exists to survive a
+     * source failing, not to overrule an administrator who turned a source
+     * off; overriding a policy would make the configuration lie about what it
+     * does. When POPULARITY was selected and failed too, calling it again
+     * would only repeat the failure, so the result is an empty list with the
+     * reason NO_CANDIDATES.
      */
     private Map<Candidate.Source, List<SourceCandidate>> retrieve(
             UUID customerId, Set<Candidate.Source> selected,
-            CustomerContextQueries.CustomerContext customer, Map<String, Long> stages) {
+            CustomerContextQueries.CustomerContext customer, Map<String, Long> stages,
+            Set<Candidate.Source> failed) {
 
         RetrievalRequest request = new RetrievalRequest(
                 customerId, customer.profileVector(), catalog.vectorsOrNull(), POOL_PER_SOURCE);
 
-        Map<Candidate.Source, List<SourceCandidate>> retrieved = new LinkedHashMap<>();
+        long started = System.nanoTime();
+        long deadline = started + Math.min(sourceTimeout.toNanos(), retrievalBudget.toNanos());
+        Map<Candidate.Source, Long> finishedAt = new ConcurrentHashMap<>();
+        Map<Candidate.Source, Future<List<SourceCandidate>>> running = new LinkedHashMap<>();
         for (CandidateSource source : sources) {
-            if (!selected.contains(source.source())) {
-                continue;
+            if (selected.contains(source.source())) {
+                running.put(source.source(), sourceWorkers.submit(() -> {
+                    try {
+                        return source.retrieve(request);
+                    } finally {
+                        finishedAt.put(source.source(), System.nanoTime());
+                    }
+                }));
             }
-            long started = System.nanoTime();
-            retrieved.put(source.source(), source.retrieve(request));
-            lap(stages, "retrieval." + source.source(), started);
+        }
+
+        Map<Candidate.Source, List<SourceCandidate>> retrieved = new LinkedHashMap<>();
+        for (Map.Entry<Candidate.Source, Future<List<SourceCandidate>>> entry : running.entrySet()) {
+            Candidate.Source source = entry.getKey();
+            Future<List<SourceCandidate>> result = entry.getValue();
+            try {
+                retrieved.put(source, result.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+            } catch (TimeoutException late) {
+                result.cancel(true);
+                failed.add(source);
+                log.warn("Source {} exceeded its {} ms limit for customer {}; left out",
+                        source, sourceTimeout.toMillis(), customerId);
+            } catch (ExecutionException error) {
+                failed.add(source);
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                log.warn("Source {} failed for customer {}; left out: {}", source, customerId, cause.toString());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                result.cancel(true);
+                failed.add(source);
+            }
+            stages.put("retrieval." + source, finishedAt.getOrDefault(source, System.nanoTime()) - started);
         }
         return retrieved;
     }

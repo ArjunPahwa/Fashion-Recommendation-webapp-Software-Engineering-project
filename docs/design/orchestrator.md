@@ -219,6 +219,20 @@ difference between a run with policies and one without, are in
 `docs/measurements.md` section 2. This table remains the allocation, not the
 measurement.
 
+### 5.0 Values as built (defect 22)
+
+Settled on 2026-12-10, by the author's rule: ten times the slowest source's
+measured maximum, rounded up to ten milliseconds, for every source. VISUAL's
+maximum was 13.3 ms (`docs/measurements.md` section 2), so every source gets
+**140 ms**. The retrieval budget is **150 ms**: the sources run concurrently,
+so it only needs to exceed one source's limit. Configured as
+`app.recommendation.source-timeout-ms` and `retrieval-budget-ms`. There is
+no CATEGORY source.
+
+A source that fails or times out is listed in `sourcesFailed` in the
+response, and the reason is `SOURCE_FAILED`. Until defect 22 was fixed, none
+of this section existed in the code, although four documents said it did.
+
 ### 5.1 Failure handling
 
 A source that times out, throws, or returns an empty list is **not an error**.
@@ -346,7 +360,7 @@ fails, the request still succeeds — diagnosis must not be able to break servin
 |---|---|
 | `k` in RRF | 60 is conventional; worth a sensitivity check against the offline evaluation |
 | Per-source weights `w(s)` | Tune against Top-10 hit rate on the validation split, not guessed |
-| Per-source and total timeouts | Measure the FastAPI service first; current numbers are placeholders |
+| Per-source and total timeouts | Settled 2026-12-10, section 5.2 |
 | Candidates requested per source | Start at 50; needs to be large enough that hard exclusions cannot empty the set |
 
 The last one is a real risk: if each source returns 10 and a hard policy
