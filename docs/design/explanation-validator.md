@@ -354,3 +354,65 @@ templates until the next day. One minute rather than zero, so that an outage
 does not make every request wait again for a connection that will be refused.
 Templates produced after the model answered and failed validation keep the
 full 24 hours: those are the model's real result.
+
+## 12. Amendment — 2026-12-10, the server writes every number (defect 21)
+
+Section 4 promised that "a number can only reach the user if it came from
+the database". The rules did not keep it. Rule 3 saw digits only, so "three
+pairs of trousers" passed with no claim at all. And nothing tied a number in
+the text to the claim it belonged to, so a true count stated against the
+wrong attribute passed rules 2 and 3. The reviewer found both
+(`docs/defect-log.md`, defect 21).
+
+By the author's decisions on 2026-12-10, the promise is now kept by
+construction: **the model never writes a number, and never writes an
+evidence value in a statement about purchases. It writes placeholders, and
+Spring Boot fills them in from the evidence.** This supersedes the output
+contract of section 2, rules 2, 3, 5 and 7 of section 4, and the claim
+messages of section 5.
+
+### 12.1 The contract
+
+```json
+{"explanations":[{"productId":"0123456789","rank":1,
+  "text":"A vest top in {colour_group}. The customer previously purchased items in {colour_group} {colour_group.count} times."}]}
+```
+
+- **Placeholders.** `{attribute}` is replaced by the attribute's value, and `{attribute.count}` by the customer's purchase count for that value. The attribute is one of `product_type`, `colour_group`, `product_group` and `department`.
+- **No `claims` array.** The placeholders are the claims: each names an evidence attribute, and the server, not the model, supplies the fact. A `claims` field, if one is sent, is ignored. Two declarations of the same fact could disagree, so there is one.
+- **Order of work.** The validator checks the text as the model wrote it, with the placeholders still in. Only text that passes is rendered.
+
+### 12.2 The rules
+
+| # | Rule | Replaces |
+|---|---|---|
+| 1 | `productId` is in the recommendation set | Unchanged |
+| 2 | Every `{...}` in the text is one of the eight placeholder forms | Old rule 2 (claim matches evidence), which needs no check when the server writes the value |
+| 3 | The text contains no digit, and no quantity word: cardinal numbers zero to twenty, the tens, hundred, thousand, once, twice, thrice, dozen, several, few, many, multiple, numerous | Old rule 3, which saw digits only |
+| 4 | No forbidden vocabulary | Unchanged |
+| 5 | No `{a.count}` placeholder for an attribute whose count is zero, and every sentence containing `{a}` for such an attribute contains an acknowledgement phrase (section 11.2) | Old rule 5, restated over placeholders |
+| 6 | One or two sentences | Unchanged |
+| 7 | Every placeholder names an attribute present in this product's evidence | Old rule 7, restated over placeholders |
+| 8 | Every `{a.count}` appears in a sentence that also contains `{a}` | New: binds each count to its own value |
+
+Rule 3 includes vague amounts, by the author's decision: "many black items"
+is a quantity claim the database did not make. The cost is that some honest
+prose is rejected ("a black one"). The retry or the template covers it.
+
+### 12.3 The template
+
+The template (section 5.1) is written in placeholder form, and goes through
+the same validator and the same renderer as model output. "Valid by
+construction" is then a claim the test suite checks, rather than one taken
+on trust, and there is one rendering path rather than two.
+
+### 12.4 What this still does not catch
+
+- **Free description of the product.** "A red top", when the evidence says Black, is not a statement about the customer's purchases, and rule 8 binds only placeholders. The author accepted this when choosing placeholders.
+- **Claims about purchase history that carry no number.** "You have bought trousers before" names nothing the validator can compare, and no rule detects it. The prompt forbids it; nothing checks it.
+- **Sentence-level binding.** Rule 8 checks that a count and its value share a sentence, not that the grammar connects them. "{colour_group.count} {product_type} items, all in {colour_group}" passes.
+
+### 12.5 Versioning
+
+`PROMPT_VERSION` becomes `v2`. It is part of the cache key, so no output
+written under the old contract is served after the change.
