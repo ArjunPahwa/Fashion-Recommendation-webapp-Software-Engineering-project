@@ -49,6 +49,9 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     @BeforeEach
     void reset() {
         jdbc.update("DELETE FROM job_run");
+        // JobSchedulerTest's own definitions, if it ran first in this JVM.
+        jdbc.update("UPDATE job_definition SET depends_on = NULL WHERE name LIKE 'TEST_%'");
+        jdbc.update("DELETE FROM job_definition WHERE name LIKE 'TEST_%'");
         jdbc.update("""
                 UPDATE job_definition
                    SET enabled = false, cron_expression = NULL, last_succeeded_at = NULL,

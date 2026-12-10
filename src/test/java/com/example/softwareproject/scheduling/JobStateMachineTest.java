@@ -43,7 +43,7 @@ class JobStateMachineTest {
                 }
             }
         }
-        assertEquals(11, allowed, "the diagram has eleven edges");
+        assertEquals(12, allowed, "the diagram has twelve edges");
     }
 
     @Test
