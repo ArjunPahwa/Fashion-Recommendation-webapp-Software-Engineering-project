@@ -49,32 +49,24 @@ final class Fixtures {
                 .collect(Collectors.toMap(Evidence::productId, e -> e, (a, b) -> a, LinkedHashMap::new));
     }
 
-    /** A valid one-sentence explanation of the colour count. */
+    /**
+     * A valid one-sentence explanation of the colour count, in placeholder
+     * form: the model names the evidence, and the server writes the facts.
+     */
     static String honest(Evidence evidence, int rank) {
         return explanation(evidence.productId(), rank,
-                "The customer previously purchased items in " + evidence.attributes().get("colour_group")
-                        + " " + evidence.counts().get("colour_group") + " times.",
-                claim("colour_group", evidence.attributes().get("colour_group"),
-                        evidence.counts().get("colour_group")));
+                "The customer previously purchased items in {colour_group} {colour_group.count} times.");
     }
 
-    /** The same, with the count replaced by one the evidence does not support. */
+    /** The same, with the model writing a number itself, which rule 3 rejects. */
     static String inflated(Evidence evidence, int rank, int claimed) {
         return explanation(evidence.productId(), rank,
-                "The customer previously purchased items in " + evidence.attributes().get("colour_group")
-                        + " " + claimed + " times.",
-                claim("colour_group", evidence.attributes().get("colour_group"), claimed));
+                "The customer previously purchased items in {colour_group} " + claimed + " times.");
     }
 
-    static String explanation(String productId, int rank, String text, String... claims) {
+    static String explanation(String productId, int rank, String text) {
         return """
-                {"productId":"%s","rank":%d,"text":"%s","claims":[%s]}"""
-                .formatted(productId, rank, text, String.join(",", claims));
-    }
-
-    static String claim(String attribute, String value, int count) {
-        return """
-                {"attribute":"%s","value":"%s","count":%d}""".formatted(attribute, value, count);
+                {"productId":"%s","rank":%d,"text":"%s"}""".formatted(productId, rank, text);
     }
 
     static String response(List<String> explanations) {

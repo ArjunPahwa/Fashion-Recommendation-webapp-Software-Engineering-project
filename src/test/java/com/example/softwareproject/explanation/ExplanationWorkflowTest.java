@@ -69,7 +69,7 @@ class ExplanationWorkflowTest {
         assertEquals(Explanation.Source.GENERATED, explanation.source());
         assertEquals(2, explanation.attempts());
         assertEquals(List.of(INVALID, VALID), outcomes(TOP));
-        assertEquals(List.of(2), attempts.getFirst().violations());
+        assertEquals(List.of(3), attempts.getFirst().violations());
         assertEquals("test-model", attempts.getFirst().modelName());
         assertEquals(PromptBuilder.PROMPT_VERSION, attempts.getFirst().promptVersion());
     }
@@ -87,7 +87,8 @@ class ExplanationWorkflowTest {
         Explanation explanation = result.explanations().getFirst();
         assertEquals(Explanation.Source.TEMPLATE, explanation.source());
         assertEquals(3, explanation.attempts());
-        assertEquals(ExplanationTemplate.from(top(), 1).text(), explanation.text());
+        assertEquals(ExplanationRenderer.render(ExplanationTemplate.from(top(), 1).text(), top()),
+                explanation.text());
         assertEquals(List.of(INVALID, INVALID, INVALID), outcomes(TOP));
         assertFalse(result.modelUnavailable(), "the model answered; it was the answers that failed");
     }
@@ -117,8 +118,18 @@ class ExplanationWorkflowTest {
         workflow(model).explain(CUSTOMER, List.of(top()));
 
         String retry = model.prompts.get(1);
-        assertTrue(retry.contains("73") && retry.contains("53"), retry);
-        assertTrue(retry.contains("Black"), retry);
+        assertTrue(retry.contains("73"), retry);
+    }
+
+    @Test
+    @DisplayName("A valid explanation is shown with the evidence's numbers, not placeholders")
+    void validExplanationIsRendered() {
+        ScriptedModel model = new ScriptedModel(response(List.of(honest(top(), 1))));
+
+        Explanation explanation = workflow(model).explain(CUSTOMER, List.of(top())).explanations().getFirst();
+
+        assertEquals(Explanation.Source.GENERATED, explanation.source());
+        assertEquals("The customer previously purchased items in Black 53 times.", explanation.text());
     }
 
     // -------------------------------------------------------------- malformed
@@ -130,10 +141,10 @@ class ExplanationWorkflowTest {
     }
 
     @Test
-    @DisplayName("JSON missing claims is MALFORMED and retried")
-    void missingClaimsIsRetried() {
+    @DisplayName("JSON missing text is MALFORMED and retried")
+    void missingTextIsRetried() {
         assertMalformedThenValid(
-                "{\"explanations\":[{\"productId\":\"" + TOP + "\",\"rank\":1,\"text\":\"A top.\"}]}");
+                "{\"explanations\":[{\"productId\":\"" + TOP + "\",\"rank\":1}]}");
     }
 
     @Test

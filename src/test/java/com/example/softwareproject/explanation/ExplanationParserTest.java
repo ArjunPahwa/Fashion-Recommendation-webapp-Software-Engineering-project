@@ -9,17 +9,28 @@ import static com.example.softwareproject.explanation.Fixtures.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** The structural half of section 9's malformed rows. */
+/** The structural half of section 9's malformed rows, under section 12's contract. */
 class ExplanationParserTest {
 
     @Test
-    @DisplayName("Well-formed output is read into explanations")
+    @DisplayName("Well-formed output is read, placeholders untouched")
     void wellFormed() throws Exception {
         List<GeneratedExplanation> parsed = ExplanationParser.parse(response(List.of(honest(top(), 1))));
 
         assertEquals(1, parsed.size());
         assertEquals(TOP, parsed.getFirst().productId());
-        assertEquals(List.of(new Claim("colour_group", "Black", 53)), parsed.getFirst().claims());
+        assertEquals("The customer previously purchased items in {colour_group} {colour_group.count} times.",
+                parsed.getFirst().text());
+    }
+
+    @Test
+    @DisplayName("A claims field from the old contract is ignored, not trusted")
+    void claimsAreIgnored() throws Exception {
+        List<GeneratedExplanation> parsed = ExplanationParser.parse(
+                "{\"explanations\":[{\"productId\":\"" + TOP + "\",\"rank\":1,\"text\":\"A top.\","
+                        + "\"claims\":[{\"attribute\":\"colour_group\",\"value\":\"Black\",\"count\":99}]}]}");
+
+        assertEquals("A top.", parsed.getFirst().text());
     }
 
     @Test
@@ -30,10 +41,10 @@ class ExplanationParserTest {
     }
 
     @Test
-    @DisplayName("JSON missing claims is malformed")
-    void missingClaims() {
+    @DisplayName("An explanation without text is malformed")
+    void missingText() {
         assertThrows(MalformedOutputException.class, () -> ExplanationParser.parse(
-                "{\"explanations\":[{\"productId\":\"" + TOP + "\",\"rank\":1,\"text\":\"A top.\"}]}"));
+                "{\"explanations\":[{\"productId\":\"" + TOP + "\",\"rank\":1}]}"));
     }
 
     @Test
@@ -41,13 +52,5 @@ class ExplanationParserTest {
     void emptyArray() {
         assertThrows(MalformedOutputException.class,
                 () -> ExplanationParser.parse("{\"explanations\":[]}"));
-    }
-
-    @Test
-    @DisplayName("A claim without a count is malformed, not a claim of zero")
-    void claimWithoutCount() {
-        assertThrows(MalformedOutputException.class, () -> ExplanationParser.parse(response(List.of(
-                "{\"productId\":\"" + TOP + "\",\"rank\":1,\"text\":\"A top.\","
-                        + "\"claims\":[{\"attribute\":\"colour_group\",\"value\":\"Black\"}]}"))));
     }
 }
