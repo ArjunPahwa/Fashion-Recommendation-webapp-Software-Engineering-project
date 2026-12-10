@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConfigurationCompletenessTest {
 
     private static final Path SOURCES = Path.of("src", "main", "java");
+    private static final Path ENV_EXAMPLE = Path.of(".env.example");
     private static final Path CONFIGURATION =
             Path.of("src", "main", "resources", "application.properties");
 
@@ -116,6 +117,32 @@ class ConfigurationCompletenessTest {
         assertTrue(file.contains("${JWT_SECRET}"),
                 "app.jwt.secret must stay ${JWT_SECRET} with no default: a missing "
                         + "key has to stop the application, not fall back to a weak one");
+    }
+
+    @Test
+    @DisplayName("Every variable .env.example documents is read by the configuration (defect 24)")
+    void documentedVariablesAreRead() throws IOException {
+        // Defect 24: DEMO_EMAIL and DEMO_PASSWORD stopped being read when the
+        // property lines naming them were removed, and nothing noticed,
+        // because an unread variable is simply ignored. The variables people
+        // are told to set are the ones in .env.example.
+        String configuration = Files.readString(CONFIGURATION, StandardCharsets.UTF_8);
+        Pattern documented = Pattern.compile("^#?\\s*([A-Z][A-Z0-9_]+)=");
+        Set<String> names = new LinkedHashSet<>();
+        for (String line : Files.readAllLines(ENV_EXAMPLE, StandardCharsets.UTF_8)) {
+            Matcher matcher = documented.matcher(line.trim());
+            if (matcher.find()) {
+                names.add(matcher.group(1));
+            }
+        }
+
+        assertTrue(names.containsAll(Set.of("DEMO_EMAIL", "DEMO_PASSWORD")),
+                "the demonstration account's variables must be documented: " + names);
+        List<String> unread = names.stream()
+                .filter(name -> !configuration.contains("${" + name + "}")
+                        && !configuration.contains("${" + name + ":"))
+                .toList();
+        assertEquals(List.of(), unread, "documented in " + ENV_EXAMPLE + " but read by nothing");
     }
 
     private Set<String> injectedKeys() throws IOException {
