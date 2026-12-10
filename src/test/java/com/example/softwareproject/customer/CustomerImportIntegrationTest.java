@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -18,6 +20,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -233,6 +238,57 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("An interaction made while an import runs survives in the profile (defect 31)")
+    void concurrentInteractionSurvivesTheImport() throws Exception {
+        // The interaction below is made by the demonstration account, the only
+        // imported customer who can sign in, and is held uncommitted while a
+        // re-import starts. Whatever order the two then finish in, the profile
+        // must be computed from a history that includes it.
+        //
+        // Today the import re-hashes the demo password, an UPDATE of the
+        // customer row that makes the import wait here until the interaction
+        // commits. That is what this test found keeping the race closed in
+        // practice, and it is not a protection anyone chose. This test asserts
+        // the property itself, so moving that write cannot silently reopen it.
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+        UUID one = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getId();
+
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread browsing = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            activity.record(one, "p2", InteractionKind.LIKE);
+            held.countDown();
+            try {
+                release.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        browsing.start();
+        assertTrue(held.await(10, TimeUnit.SECONDS));
+
+        CompletableFuture<CustomerImporter.ImportSummary> reimport =
+                CompletableFuture.supplyAsync(() -> customerImporter.importFrom(FIXTURES));
+        // Release only once the import is waiting on a lock the interaction
+        // holds, which is after it has replaced the history.
+        assertTrue(eventually(() -> jdbc.queryForObject(
+                        "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0),
+                "the import never waited for the interaction");
+        release.countDown();
+        browsing.join(10_000);
+        reimport.get(60, TimeUnit.SECONDS);
+
+        int history = jdbc.queryForObject(
+                "SELECT count(*) FROM interaction WHERE customer_id = ?", Integer.class, one);
+        assertEquals(3, history, "two imported purchases and the like");
+        CustomerProfile profile = profiles.findById(one).orElseThrow();
+        assertEquals(history, profile.getInteractionCount(),
+                "the profile was written from a history without the interaction");
+        assertTrue(profile.getVector()[1] > 0.0f, "the liked product p2 is missing from the profile");
+    }
+
+    @Test
     @DisplayName("A profile is written for each customer, 768-dimensional and unit length")
     void profilesAreWritten() throws IOException {
         writeCustomers();
@@ -359,6 +415,20 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private CustomerActivityService activity;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    private static boolean eventually(java.util.function.BooleanSupplier condition) throws InterruptedException {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(20);
+        }
+        return false;
+    }
 
     private void writeCatalogue() throws IOException {
         Files.writeString(FIXTURES.resolve("products.jsonl"), """
