@@ -37,6 +37,11 @@ mkdir -p target/measurements
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (uncommitted changes)')"
 } > "target/measurements/machine-$part.txt"
 
+# Only the explanations part may reach the model. Every recommendation request
+# queues an explanation, so pointing the latency part at a live Ollama would
+# have the model generating on the same CPU while latency is measured. Port 1
+# refuses at once, which is the model-unavailable path.
+url="http://localhost:1"
 if [ "$part" = explanations ]; then
     url="${MEASURE_OLLAMA_URL:-http://localhost:11434}"
     model="${MEASURE_MODEL:-qwen2.5:3b}"
@@ -57,7 +62,7 @@ fi
     -Dmeasure.model="${MEASURE_MODEL:-qwen2.5:3b}" \
     -Dmeasure.seed="${MEASURE_SEED:-42}" \
     -Dmeasure.explanation.customers="${MEASURE_CUSTOMERS:-20}" \
-    -Dmeasure.ollama.url="${MEASURE_OLLAMA_URL:-http://localhost:11434}" \
+    -Dmeasure.ollama.url="$url" \
     > "target/measurements/$part.log" 2>&1
 status=$?
 
