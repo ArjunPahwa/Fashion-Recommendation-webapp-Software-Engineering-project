@@ -1,5 +1,6 @@
 package com.example.softwareproject.scheduling;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
@@ -14,8 +15,8 @@ public record JobDefinitionRequest(
         String cronExpression,
         @NotNull Boolean enabled,
         String dependsOn,
-        @NotNull @Min(1) Integer maxAttempts,
-        @NotNull @Min(0) Integer backoffSeconds,
+        @NotNull @Min(1) @Max(RetryPolicy.MAX_ATTEMPTS) Integer maxAttempts,
+        @NotNull @Min(0) @Max(RetryPolicy.MAX_BACKOFF_SECONDS) Integer backoffSeconds,
         @NotNull @Min(1) Integer maxDurationMs,
         @NotNull Integer version) {
 }
