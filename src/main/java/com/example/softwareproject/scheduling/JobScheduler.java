@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -52,6 +54,18 @@ public final class JobScheduler {
         thread.setDaemon(true);
         return thread;
     });
+
+    /**
+     * Each job's most recent worker. Defect 19: cancelling a timed-out attempt
+     * only interrupts its thread, and a job that does not respond keeps
+     * running. Its row has already left RUNNING, so the one-active-run index
+     * no longer covers it, and only this map knows the work is still going.
+     *
+     * The value is completed by the worker thread itself as it exits. The
+     * Future cannot serve: a cancelled Future reports isDone() at once, while
+     * the thread it cancelled may still be running.
+     */
+    private final Map<String, CompletableFuture<Void>> workInProgress = new ConcurrentHashMap<>();
 
     public JobScheduler(JobStore store, List<Job> jobs, Clock clock,
                         SchedulerSettings settings, JobTransitionListener listener) {
@@ -141,6 +155,15 @@ public final class JobScheduler {
                         pending.id(), pending.jobName());
                 continue;
             }
+            CompletableFuture<Void> previous = workInProgress.get(pending.jobName());
+            if (previous != null && !previous.isDone()) {
+                // The run stays PENDING and is retried on a later tick. A job
+                // that never finishes holds its retries until restart, which
+                // is better than two copies writing the same rows.
+                log.warn("Run {} of {} waits: an earlier attempt timed out and is still running",
+                        pending.id(), pending.jobName());
+                continue;
+            }
             String why = blockReason(definition.get());
             if (why != null) {
                 move(pending, pending.blocked(JobStatus.BLOCKED, why));
@@ -186,7 +209,15 @@ public final class JobScheduler {
             return;
         }
 
-        Future<Integer> work = workers.submit(job::run);
+        CompletableFuture<Void> exited = new CompletableFuture<>();
+        workInProgress.put(job.name(), exited);
+        Future<Integer> work = workers.submit(() -> {
+            try {
+                return job.run();
+            } finally {
+                exited.complete(null);
+            }
+        });
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(definition.maxDurationMs());
         long heartbeat = settings.heartbeatInterval().toNanos();
 
