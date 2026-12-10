@@ -83,7 +83,7 @@ Set `JWT_SECRET`, which has no default, deliberately: a missing signing key
 stops startup rather than leaving a weak one in place. Optional settings:
 
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD` seed the first administrator.
-- `APP_DEMO_CUSTOMER_EMAIL` and `APP_DEMO_CUSTOMER_PASSWORD` give the first imported customer a usable sign-in. Every other imported customer has an unusable password hash.
+- `DEMO_EMAIL` and `DEMO_PASSWORD` give the first imported customer a usable sign-in. Every other imported customer has an unusable password hash.
 - `OLLAMA_URL`, `OLLAMA_MODEL` (default `qwen2.5:3b`) and `OLLAMA_SEED` configure the explanation model.
 - `CATALOG_IMAGES` points at the product photographs. Without it, the frontend draws placeholders.
 
