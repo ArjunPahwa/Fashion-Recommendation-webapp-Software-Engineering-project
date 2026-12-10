@@ -1,5 +1,7 @@
 package com.example.softwareproject.common;
 
+import com.example.softwareproject.scheduling.JobDefinitionRejectedException;
+import com.example.softwareproject.scheduling.JobNotFoundException;
 import com.example.softwareproject.customer.DuplicateEmailException;
 import com.example.softwareproject.customer.InvalidCredentialsException;
 import com.example.softwareproject.catalog.CatalogImportException;
@@ -61,6 +63,17 @@ public class ApiExceptionHandler {
     @ExceptionHandler(PolicyNotFoundException.class)
     ResponseEntity<ApiError> policyNotFound(PolicyNotFoundException exception) {
         return error(HttpStatus.NOT_FOUND, "policy_not_found", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(JobNotFoundException.class)
+    ResponseEntity<ApiError> jobNotFound(JobNotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "job_not_found", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(JobDefinitionRejectedException.class)
+    ResponseEntity<ApiError> jobDefinitionRejected(JobDefinitionRejectedException exception) {
+        return error(HttpStatus.BAD_REQUEST, "job_definition_rejected",
+                exception.getMessage(), exception.details());
     }
 
     /**

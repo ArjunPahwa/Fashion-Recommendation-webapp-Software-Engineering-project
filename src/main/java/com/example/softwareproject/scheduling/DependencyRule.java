@@ -10,7 +10,14 @@ public final class DependencyRule {
     private DependencyRule() {
     }
 
+    /**
+     * Satisfied when the dependency has succeeded since this job last did.
+     * Strictly after: a tie is not evidence of new input.
+     */
     public static boolean isSatisfied(Instant dependencyLastSucceededAt, Instant ownLastSucceededAt) {
-        throw new UnsupportedOperationException("not implemented");
+        if (dependencyLastSucceededAt == null) {
+            return false;
+        }
+        return ownLastSucceededAt == null || dependencyLastSucceededAt.isAfter(ownLastSucceededAt);
     }
 }

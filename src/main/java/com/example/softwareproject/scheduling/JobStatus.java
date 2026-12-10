@@ -9,11 +9,14 @@ public enum JobStatus {
 
     /** No transition leaves a terminal state. */
     public boolean isTerminal() {
-        throw new UnsupportedOperationException("not implemented");
+        return switch (this) {
+            case SUCCEEDED, FAILED_TERMINAL, ORPHANED, SKIPPED, CANCELLED -> true;
+            case PENDING, BLOCKED, RUNNING, FAILED, TIMED_OUT -> false;
+        };
     }
 
     /** The states the one-active-run index covers. */
     public boolean isActive() {
-        throw new UnsupportedOperationException("not implemented");
+        return this == PENDING || this == BLOCKED || this == RUNNING;
     }
 }
