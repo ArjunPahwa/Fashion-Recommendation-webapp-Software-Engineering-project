@@ -72,7 +72,8 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("The three jobs are seeded disabled, with customer import depending on the catalogue")
+    @DisplayName("The three jobs are seeded disabled, with customer import depending on the catalogue,"
+            + " and time limits at ten times the measured maximum (docs/measurements.md section 3)")
     void seededDefinitions() throws Exception {
         mockMvc.perform(get(JOBS).header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk())
@@ -81,7 +82,9 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].dependsOn").value("CATALOGUE_IMPORT"))
                 .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].dependsOn").value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.enabled == true)]").isEmpty())
-                .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].maxDurationMs").value(300_000));
+                .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].maxDurationMs").value(60_000))
+                .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].maxDurationMs").value(60_000))
+                .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].maxDurationMs").value(240_000));
     }
 
     @Test
@@ -206,8 +209,19 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"cronExpression":%s,"enabled":%s,"dependsOn":%s,
-                         "maxAttempts":3,"backoffSeconds":60,"maxDurationMs":600000,"version":%d}
-                        """.formatted(json(cron), enabled, json(dependsOn), version)));
+                         "maxAttempts":3,"backoffSeconds":60,"maxDurationMs":%d,"version":%d}
+                        """.formatted(json(cron), enabled, json(dependsOn), currentLimit(name), version)));
+    }
+
+    /**
+     * The job's own limit, sent back unchanged. A fixed value here once
+     * overwrote the seeded limit, so whether seededDefinitions passed depended
+     * on whether it ran before an update.
+     */
+    private int currentLimit(String name) {
+        Integer limit = jdbc.queryForObject(
+                "SELECT max_duration_ms FROM job_definition WHERE name = ?", Integer.class, name);
+        return limit == null ? 600_000 : limit;
     }
 
     private static String json(String value) {
