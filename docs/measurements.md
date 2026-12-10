@@ -162,10 +162,32 @@ square of the number of customers. Per-customer transactions start each
 customer with an empty context. The other two jobs were not changed, and
 their figures from this run fall within the ranges above.
 
-The four-minute limit set in V6 was derived from the old maximum. By the
-author's rule, ten times the maximum rounded up to a whole minute, the new
-figure gives one minute. Changing it needs a migration and is left to the
-author.
+**All three jobs after defects 31 and 32.** Remeasured on 2026-12-10 at
+15:53, commit `b722017`, under the same conditions, with a clean working
+tree. The customer import now recomputes each profile from the database
+under the customer's lock, instead of computing it from the file inside the
+import transaction.
+
+| Job | Items | min ms | p50 ms | max ms | Runs in order (ms) |
+|---|---:|---:|---:|---:|---|
+| `CATALOGUE_IMPORT` | 4,982 products | 200 | 218 | 264 | 264, 232, 232, 250, 210, 218, 201, 200, 239, 217 |
+| `CUSTOMER_IMPORT` | 2,000 customers | 3,624 | 3,680 | 4,187 | 4,187, 3,684, 3,682, 3,680, 3,749, 3,624, 3,644, 3,655, 3,722, 3,635 |
+| `PROFILE_RECONCILIATION` | 2,000 profiles | 714 | 813 | 1,097 | 1,097, 901, 776, 907, 916, 800, 801, 714, 813, 838 |
+
+The customer import is about 0.56 s slower at the median, because its
+profiles now cost what reconciliation costs.
+
+**The limits now in force, and the maximum each comes from.** These use the
+author's rule: ten times the measured maximum, rounded up to a whole minute.
+
+| Job | Measured maximum | Ten times | Limit | Set by |
+|---|---:|---:|---:|---|
+| `CATALOGUE_IMPORT` | 264 ms (`b722017`) | 2.6 s | 1 min | V6, still holds |
+| `CUSTOMER_IMPORT` | 4,187 ms (`b722017`) | 41.9 s | 1 min | V6, still holds |
+| `PROFILE_RECONCILIATION` | 1,097 ms (`b722017`) | 11.0 s | 1 min | V9, was 4 min from 18,574 ms |
+
+The customer import's margin has shrunk from about 18 times its maximum to
+about 14 times. A first import into an empty database is still not measured.
 
 **Not covered: a first import.** The harness imports the data before the
 first round, so all ten runs of each import job are re-imports into a database
@@ -176,7 +198,7 @@ inserts rows rather than matching existing ones, was not measured.
 minutes) are about 820, 180 and 32 times the observed maximum. They would
 catch a hung job, but only after waiting minutes longer than any real run
 takes. The author set them as ten times the observed maximum, rounded up to a whole
-minute: 1, 1 and 4 minutes (migration V6). The margin covers what the
+minute: 1, 1 and 4 minutes (migration V6). Reconciliation became 1 minute in V9; see the table above. The margin covers what the
 measurement did not, namely a first import into an empty database and a busy
 machine. With 10 runs, the nearest-rank p95
 and p99 are both the maximum, so ten runs show where the bulk of the run
