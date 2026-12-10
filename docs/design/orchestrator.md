@@ -214,6 +214,11 @@ p95 under 500 ms target. Indicative allocation of that budget:
 Explanations are excluded: they are asynchronous and cached, and never on this
 path.
 
+The measured per-stage figures, and the cost of the policy engine as the
+difference between a run with policies and one without, are in
+`docs/measurements.md` section 2. This table remains the allocation, not the
+measurement.
+
 ### 5.1 Failure handling
 
 A source that times out, throws, or returns an empty list is **not an error**.

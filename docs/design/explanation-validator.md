@@ -311,13 +311,27 @@ Runs on the host as installed, not in Compose. The application reads
 `OLLAMA_URL` (default `http://localhost:11434`) and `OLLAMA_MODEL` (default
 `qwen2.5:3b`), with temperature 0 and a fixed seed (`OLLAMA_SEED`, default 42).
 
-The default was first set to `qwen2.5:7b` and changed to `qwen2.5:3b` on
-2026-12-10, by the author's decision, so that this document and the
-measurement in `docs/measurements.md` describe the same model: the 3b was
-already installed and the 7b download was judged not worth the time. No
-larger model was measured; `docs/measurements.md` states that as a
-limitation. Unreachable means `TIMEOUT` and
-an immediate template, per section 8. Model weights are never in the repository.
+The default was first set to `qwen2.5:7b`. The author changed it to
+`qwen2.5:3b` on 2026-12-10, so that this document and the planned measurement
+describe the same model: the 3b was already installed, and the 7b download
+was judged not worth the time. No larger model will be compared;
+`docs/measurements.md` section 5 records that as a limitation. If the model
+is unreachable, the attempt is recorded as `TIMEOUT` and a template is served
+at once, per section 8. Model weights are never in the repository.
+
+**Provisional, not measured.** Two values in this design have not been
+measured, and nothing here should be read as a finding about them. See
+`docs/measurements.md` section 4.
+
+- The read timeout of 120 s (`OLLAMA_READ_TIMEOUT_MS`) is a starting value.
+  It is settled by the generation-time distribution of the real prompts on
+  the machine that serves them, set near its tail.
+- The first-attempt validation rate, the retry rate and the template fallback
+  rate are unknown. They are settled by the measurement in
+  `docs/measurements.md` section 4: a fixed sample, with temperature 0 and
+  seed 42, the three rates reported together.
+
+The measurement was deferred on 2026-12-10, because no GPU was available.
 
 ### 11.4 Evidence counts
 

@@ -330,7 +330,8 @@ reconciliation by one run — is immaterial at three jobs.
 
 ### 11.5 Values for section 10
 
-Provisional, to be replaced by measurement in the latency step:
+Provisional. `max_duration_ms` is to be replaced by the job run times in
+`docs/measurements.md` section 3, which are pending a rerun:
 
 | Value | Starting value |
 |---|---|

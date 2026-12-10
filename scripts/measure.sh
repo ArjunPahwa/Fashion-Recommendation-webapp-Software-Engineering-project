@@ -27,6 +27,18 @@ case "$part" in
     *) echo "usage: $0 latency|jobs|explanations" >&2; exit 2 ;;
 esac
 
+# A laptop on battery or in power-saver clocks its cores down several-fold.
+# A run taken like that measures the power profile, not the code: on
+# 2026-12-10 one came out four times slower than a run an hour earlier. So the
+# power state is checked, and recorded with the results.
+on_ac="$(cat /sys/class/power_supply/A*/online 2>/dev/null | head -1)"
+profile="$(powerprofilesctl get 2>/dev/null || echo unknown)"
+if [ "$on_ac" = 0 ] || [ "$profile" = power-saver ]; then
+    echo "On battery (AC online: ${on_ac:-unknown}) or in power-saver (profile: $profile)." >&2
+    echo "Plug in and leave power-saver before measuring; nothing measured." >&2
+    exit 1
+fi
+
 mkdir -p target/measurements
 {
     echo "date:   $(date -Iseconds)"
@@ -37,6 +49,7 @@ mkdir -p target/measurements
     echo "java:   $(java -version 2>&1 | head -1)"
     echo "ollama: $(ollama --version 2>/dev/null || echo 'not installed')"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (uncommitted changes)')"
+    echo "power:  AC online ${on_ac:-unknown}, profile $profile, governor $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
     echo "policies: ${MEASURE_POLICIES:-representative}"
 } > "target/measurements/machine-$part.txt"
 
