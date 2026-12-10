@@ -257,3 +257,91 @@ running the moment it is deployed.
 | `max_duration_ms` per job | Measure each job once against the real dataset |
 | Cron schedules | Decide alongside the import; `BPR_RETRAIN` is the expensive one |
 | Blocked-too-long warning threshold | Depends on the slowest dependency's schedule |
+
+---
+
+## 11. Amendment — 2026-12-10, against the system as built
+
+Appended rather than edited above, as in `docs/process/delivery-plan.md`
+sections 8 and 9: the original is left intact so the change and its reason are
+both visible. Every decision below is the author's.
+
+### 11.1 The jobs
+
+Section 1 was written while a Python service and a FAISS index were still
+planned. Both were dropped on 2026-12-08 (`CLAUDE.md` section 1), which leaves
+three of its five jobs with nothing to do: there is no index to rebuild, and
+embedding generation and BPR training are PyTorch work in the research
+pipeline that the application cannot run. `POPULARITY_REFRESH` cannot be
+derived either — migration V2 records that `purchase_count` is an aggregate
+over purchases the application deliberately does not hold, so refreshing it
+*is* re-reading the catalogue.
+
+The jobs that do real work in this application:
+
+| Job | Does | Depends on |
+|---|---|---|
+| `CATALOGUE_IMPORT` | Re-reads products, popularity counts and the in-memory vectors from the pipeline's artifacts | — |
+| `CUSTOMER_IMPORT` | Re-reads customers, their interactions and BPR candidate lists | `CATALOGUE_IMPORT` |
+| `PROFILE_RECONCILIATION` | Recomputes every stored profile from full history at the current time | — |
+
+Rejected alternatives: running the Python scripts from the scheduler (brings
+Python into the deployment, and the scripts read research material that must
+stay read-only), and keeping the five names with no-op bodies (a job that
+records `SUCCEEDED` having done nothing is the "configured and does nothing"
+fault that defect 14 and the policy overrides list exist to prevent).
+
+### 11.2 Reconciliation has no dependency
+
+Section 4.1's rule — a dependency must have succeeded *since this job last
+succeeded* — is right for a derived artefact, which has nothing to do until
+its input changes. It is wrong for reconciliation, whose input is the passage
+of time: profiles decay against a 90-day half-life measured from when they
+were computed, so a customer who does nothing holds a vector that grows stale.
+Under 4.1, a nightly reconciliation depending on an import would run once and
+then stay `BLOCKED` until somebody imported again.
+
+The original section 1 had the same flaw (`PROFILE_RECONCILIATION` depending
+on `EMBEDDING_GENERATION`). Recorded as a finding about the design.
+
+Chosen: no dependency. Its real precondition — product vectors in memory,
+which are lost on restart until a catalogue import runs — is checked when the
+job runs, and its absence is an attempt that fails with a message saying so
+and goes through the normal retries. Rejected: a second dependency kind
+(`ONCE` beside the section 4.1 rule), which adds a column and configuration
+surface for a single job.
+
+### 11.3 Execution
+
+Runs execute one at a time on the tick thread. A tick recovers orphans,
+re-evaluates `BLOCKED` runs, and runs each due `PENDING` run in turn on a
+worker, waiting at most `max_duration_ms` for it. Ticks do not overlap, so
+there is nothing to coordinate. The cost — a slow import delays
+reconciliation by one run — is immaterial at three jobs.
+
+### 11.4 Triggers
+
+- A manual trigger of a disabled job is `SKIPPED` with reason `DISABLED`,
+  exactly as a timer firing would be. One code path, per section 7; an
+  administrator enables a job before running it.
+- A manual trigger that meets an active run answers **409 Conflict**, with the
+  `SKIPPED` run in the body, following the codebase's existing convention for
+  duplicates. A new run answers **202 Accepted**: it is queued, not done.
+
+### 11.5 Values for section 10
+
+Provisional, to be replaced by measurement in the latency step:
+
+| Value | Starting value |
+|---|---|
+| Heartbeat interval / stale threshold | 10 s / 60 s, as section 5 |
+| Tick interval | 5 s |
+| `max_duration_ms` | `CATALOGUE_IMPORT` 5 min, `CUSTOMER_IMPORT` 10 min, `PROFILE_RECONCILIATION` 10 min |
+| Blocked-too-long warning | 24 h |
+| Cron schedules | None seeded; the administrator sets them |
+
+### 11.6 Test count
+
+Section 9 has 25 rows, not the 26 stated elsewhere. The suite implements the
+25, plus an exhaustive check of every pair of states against section 2.1
+(`CLAUDE.md` section 4 requires a test for every transition).
