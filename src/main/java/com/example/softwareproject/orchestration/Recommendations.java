@@ -2,6 +2,7 @@ package com.example.softwareproject.orchestration;
 
 import com.example.softwareproject.policy.Candidate;
 import com.example.softwareproject.policy.PolicyApplication;
+import com.example.softwareproject.policy.PostRankingEvaluation;
 
 import java.util.List;
 
@@ -16,10 +17,16 @@ import java.util.List;
  *
  * `applications` carries every policy effect that produced this order, so the
  * answer can be explained without re-running anything.
+ *
+ * `overrides` carries the caps that matched but lost to an earlier one. A
+ * policy that was enabled and did nothing is the confusion the whole engine is
+ * built to prevent, so it travels with the result rather than only reaching a
+ * log nobody reads.
  */
 public record Recommendations(
         List<String> products,
         List<PolicyApplication> applications,
+        List<PostRankingEvaluation.CapOverride> overrides,
         List<Candidate.Source> sourcesUsed,
         List<Candidate.Source> sourcesEmpty,
         boolean degraded,

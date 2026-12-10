@@ -64,6 +64,9 @@ public class RecommendationController {
                 // the administrator's merchandising strategy. A customer gets
                 // the products; only an admin is told why they are in that
                 // order.
-                customer.role() == CustomerRole.ADMIN ? result.applications() : null);
+                customer.role() == CustomerRole.ADMIN ? result.applications() : null,
+                // Same rule: a cap that did nothing must be visible to whoever
+                // can change it, and to nobody else.
+                customer.role() == CustomerRole.ADMIN ? result.overrides() : null);
     }
 }

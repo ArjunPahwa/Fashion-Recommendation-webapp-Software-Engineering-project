@@ -195,6 +195,35 @@ class RecommendationApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
     }
 
+    @Test
+    @DisplayName("An overridden cap is shown to an admin and hidden from a customer")
+    void overriddenCapsAreAdminOnly() throws Exception {
+        // Same rule as the attribution rows: a policy that did nothing has to
+        // be visible to whoever can change it, and to nobody else.
+        policies.save(cap("loose", 10, 2));
+        policies.save(cap("strict", 20, 1));
+
+        mockMvc.perform(get("/api/recommendations")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overrides.length()").value(1))
+                .andExpect(jsonPath("$.overrides[0].policyId").value("strict"))
+                .andExpect(jsonPath("$.overrides[0].limit").value(1));
+
+        mockMvc.perform(get("/api/recommendations")
+                        .header("Authorization", "Bearer " + customerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overrides").doesNotExist());
+    }
+
+    private Policy cap(String id, int priority, int limit) {
+        return new Policy(id, "at most " + limit + " per group",
+                Policy.Scope.POST_RANKING, Policy.Type.HARD, priority, true,
+                ConditionGroup.all(new Condition(ConditionField.CONTEXT_REQUEST_TYPE,
+                        Condition.Operator.EQ, "HOMEPAGE")),
+                new PolicyAction.CapPerCategory(limit));
+    }
+
     // ---------------------------------------------------------------- fixture
 
     private Policy excludeUpperBody() {

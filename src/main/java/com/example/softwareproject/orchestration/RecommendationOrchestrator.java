@@ -109,7 +109,7 @@ public class RecommendationOrchestrator {
             // An empty list is a legitimate outcome of a working system under
             // failure, not an error. Returning one is what lets the response
             // say why, which a 500 would hide.
-            return new Recommendations(List.of(), List.of(), List.copyOf(used),
+            return new Recommendations(List.of(), List.of(), List.of(), List.copyOf(used),
                     List.copyOf(empty), true, "NO_CANDIDATES");
         }
 
@@ -126,7 +126,7 @@ public class RecommendationOrchestrator {
             log.info("Degraded recommendation for {}: used {}, empty {}, reason {}",
                     customerId, used, empty, reason);
         }
-        return new Recommendations(products, evaluation.applications(),
+        return new Recommendations(products, evaluation.applications(), List.of(),
                 List.copyOf(used), List.copyOf(empty), degraded, reason);
     }
 
