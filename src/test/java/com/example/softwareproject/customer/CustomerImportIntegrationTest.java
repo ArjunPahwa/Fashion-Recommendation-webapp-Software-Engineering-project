@@ -16,6 +16,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -203,6 +204,35 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
     // --------------------------------------------------------------- profiles
 
     @Test
+    @DisplayName("A re-import replaces imported history and keeps what the customer did (defect 32)")
+    void reimportKeepsLiveInteractions() throws IOException {
+        // CUSTOMER_IMPORT runs on the scheduler, so a re-import can come at any
+        // time. It used to delete every interaction of an imported customer,
+        // and the demonstration account is an imported customer.
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+        UUID demo = customers.findByEmailIgnoreCase("demo@example.com").orElseThrow().getId();
+        activity.record(demo, "p2", InteractionKind.LIKE);
+        activity.record(demo, "p1", InteractionKind.WISHLIST);
+
+        // The dataset changes between the imports: the demo customer's
+        // imported history is now a single purchase of p2.
+        write("interactions.csv", """
+                t_dat,customer_id,article_id,occurred_at,kind
+                2020-09-25,%s,p2,2026-12-05T00:00:00Z,PURCHASE
+                """.formatted(SOURCE_ONE));
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(List.of("LIKE p2", "WISHLIST p1"), jdbc.queryForList("""
+                SELECT kind || ' ' || product_id FROM interaction
+                 WHERE customer_id = ? AND kind <> 'PURCHASE' ORDER BY kind
+                """, String.class, demo), "the demo account's own interactions were deleted by the import");
+        assertEquals(List.of("p2"), jdbc.queryForList("""
+                SELECT product_id FROM interaction WHERE customer_id = ? AND kind = 'PURCHASE'
+                """, String.class, demo), "the imported history was not replaced");
+    }
+
+    @Test
     @DisplayName("A profile is written for each customer, 768-dimensional and unit length")
     void profilesAreWritten() throws IOException {
         writeCustomers();
@@ -326,6 +356,9 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
     }
 
     // ---------------------------------------------------------------- fixtures
+
+    @Autowired
+    private CustomerActivityService activity;
 
     private void writeCatalogue() throws IOException {
         Files.writeString(FIXTURES.resolve("products.jsonl"), """

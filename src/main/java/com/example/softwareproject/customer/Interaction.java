@@ -40,6 +40,11 @@ public class Interaction {
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
+    /** Always LIVE: this entity serves the application's own path. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private InteractionSource source = InteractionSource.LIVE;
+
     protected Interaction() {
     }
 

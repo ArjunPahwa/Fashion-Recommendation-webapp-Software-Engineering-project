@@ -163,8 +163,8 @@ public class CustomerImporter {
             }
         }
         jdbc.batchUpdate("""
-                INSERT INTO interaction (customer_id, product_id, kind, occurred_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO interaction (customer_id, product_id, kind, occurred_at, source)
+                VALUES (?, ?, ?, ?, 'IMPORTED')
                 """, rows);
         return rows.size();
     }
