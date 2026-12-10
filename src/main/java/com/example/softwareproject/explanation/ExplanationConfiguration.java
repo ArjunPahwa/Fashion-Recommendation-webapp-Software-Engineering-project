@@ -6,7 +6,9 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ArrayBlockingQueue;
 
 /**
  * Wires the plain-Java workflow to Ollama, the attempt table and a worker.
@@ -30,11 +32,16 @@ class ExplanationConfiguration {
 
     @Bean(destroyMethod = "shutdownNow")
     ExecutorService explanationWorker(@Value("${app.explanations.queue-capacity}") int queueCapacity) {
-        return Executors.newSingleThreadExecutor(work -> {
-            Thread thread = new Thread(work, "explanation-worker");
-            thread.setDaemon(true);
-            return thread;
-        });
+        // Defect 28: a bounded queue that refuses work when full, rather than
+        // Executors.newSingleThreadExecutor's queue, which has no limit.
+        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(queueCapacity),
+                work -> {
+                    Thread thread = new Thread(work, "explanation-worker");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     @Bean

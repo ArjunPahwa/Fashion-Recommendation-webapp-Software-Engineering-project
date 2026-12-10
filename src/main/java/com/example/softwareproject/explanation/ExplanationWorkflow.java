@@ -127,14 +127,33 @@ public final class ExplanationWorkflow {
         int rank = 1;
         for (Evidence item : evidence) {
             Explanation generated = done.get(item.productId());
-            explanations.add(generated != null ? generated : new Explanation(item.productId(),
-                    ExplanationRenderer.render(ExplanationTemplate.from(item, rank).text(), item),
-                    Explanation.Source.TEMPLATE,
-                    Math.max(1, attemptsMade.getOrDefault(item.productId(), 0))));
+            explanations.add(generated != null ? generated
+                    : template(item, rank, Math.max(1, attemptsMade.getOrDefault(item.productId(), 0))));
             rank++;
         }
         return new ExplanationResult(List.copyOf(explanations),
                 unavailable ? ExplanationResult.Fallback.MODEL_UNAVAILABLE : null);
+    }
+
+    /**
+     * Templates for every product, without asking the model: for when
+     * generation could not be queued or failed with an error of the
+     * application's own (defects 28 and 30). Attempts are 0, because the model
+     * was not asked about any of them.
+     */
+    public static ExplanationResult templates(List<Evidence> evidence, ExplanationResult.Fallback why) {
+        List<Explanation> explanations = new ArrayList<>(evidence.size());
+        int rank = 1;
+        for (Evidence item : evidence) {
+            explanations.add(template(item, rank++, 0));
+        }
+        return new ExplanationResult(List.copyOf(explanations), why);
+    }
+
+    private static Explanation template(Evidence item, int rank, int attempts) {
+        return new Explanation(item.productId(),
+                ExplanationRenderer.render(ExplanationTemplate.from(item, rank).text(), item),
+                Explanation.Source.TEMPLATE, attempts);
     }
 
     private void record(UUID customerId, String productId, int attempt, AttemptRecord.Outcome outcome,

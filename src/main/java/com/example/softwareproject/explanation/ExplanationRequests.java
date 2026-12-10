@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executor;
 
 /**
@@ -43,8 +44,9 @@ public final class ExplanationRequests {
     static final Duration LIFETIME = Duration.ofHours(24);
 
     /**
-     * How long templates made because the model was unreachable are kept
-     * (explanation-validator.md section 11.5). Short, so that once Ollama is
+     * How long templates made for any fallback reason are kept: the model
+     * unreachable (explanation-validator.md section 11.5), the queue full, or
+     * generation failing. Short, so that once Ollama is
      * up the model is asked again; not zero, so that an outage does not turn
      * every request into another wait for a connection that will be refused.
      */
@@ -74,7 +76,7 @@ public final class ExplanationRequests {
                 .maximumSize(10_000)
                 .ticker(ticker)
                 .expireAfter(Expiry.<String, ExplanationResult>creating((key, result) ->
-                        result.modelUnavailable() ? UNAVAILABLE_LIFETIME : LIFETIME))
+                        result.fallback() != null ? UNAVAILABLE_LIFETIME : LIFETIME))
                 .build();
     }
 
@@ -85,19 +87,50 @@ public final class ExplanationRequests {
             return Status.READY;
         }
         betweenMissAndClaim.run();
-        if (inFlight.add(key)) {
+        if (!inFlight.add(key)) {
+            return Status.PENDING;
+        }
+        // Defect 29: a generation may have stored its result and released
+        // its claim between the miss above and this claim. Looking again
+        // after claiming closes that window: the worker stores before it
+        // releases, so a claim that succeeds sees anything stored before it.
+        if (results.getIfPresent(key) != null) {
+            inFlight.remove(key);
+            return Status.READY;
+        }
+        try {
             executor.execute(() -> {
                 try {
                     results.put(key, workflow.explain(customerId, evidence));
                 } catch (RuntimeException e) {
-                    // Nothing is cached, so the next request tries again.
-                    log.error("Explanation generation failed for customer {}", customerId, e);
+                    // Defect 30: an error of the application's own, not an
+                    // unreachable model, which the workflow handles itself.
+                    // Templates for a minute rather than nothing cached, which
+                    // left every poll failing the same way and PENDING forever.
+                    log.error("Explanation generation failed for customer {}; templates for now", customerId, e);
+                    cacheTemplates(key, evidence, ExplanationResult.Fallback.GENERATION_FAILED);
                 } finally {
                     inFlight.remove(key);
                 }
             });
+        } catch (RejectedExecutionException full) {
+            // Defect 28: the queue is full. Templates at once, for a minute,
+            // rather than a wait that grows with the queue.
+            inFlight.remove(key);
+            log.warn("Explanation queue full; templates for customer {}", customerId);
+            cacheTemplates(key, evidence, ExplanationResult.Fallback.BUSY);
+            return results.getIfPresent(key) != null ? Status.READY : Status.PENDING;
         }
         return Status.PENDING;
+    }
+
+    /** If even the templates fail, nothing is cached and the next request tries again. */
+    private void cacheTemplates(String key, List<Evidence> evidence, ExplanationResult.Fallback why) {
+        try {
+            results.put(key, ExplanationWorkflow.templates(evidence, why));
+        } catch (RuntimeException e) {
+            log.error("Template explanations failed as well", e);
+        }
     }
 
     /** The result, if generation has finished. */
