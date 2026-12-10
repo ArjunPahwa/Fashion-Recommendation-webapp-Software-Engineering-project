@@ -166,12 +166,32 @@ warmed runs, against the 500 ms p95 target in section 7. An index would
 optimise something that is not a cost. The evaluation reports that
 measurement; it does not compare two retrievers, because only one exists.
 
-**Customer profiles are stored, not recomputed per request.** The profile row
-holds `profile_vector`, `last_updated` and `interaction_count`. On a new
-interaction: apply time decay to the stored vector, add the new product
-embedding weighted by interaction type, renormalize. A scheduled reconciliation
-job periodically recomputes a profile from scratch to correct accumulated drift.
-It runs nightly at 03:00 UTC (migration V10). Cron expressions are read in UTC,
+**Customer profiles are stored, not recomputed per request, and are rebuilt
+from history whenever they are written.** The profile row holds
+`profile_vector`, `last_updated` and `interaction_count`. On a new interaction
+the whole profile is recomputed from the customer's stored history: every
+interaction's embedding, weighted by its kind and decayed by its age, summed in
+a fixed order and normalised. Settled 2026-12-10, replacing the incremental
+update this section first specified. The code had always rebuilt; the document
+said otherwise until the increment 6 review found it.
+
+Why rebuild rather than update incrementally:
+
+- Time decay changes every existing term's weight as time passes. An
+  incremental update would have to re-decay the accumulated vector on every
+  write, and keep an unnormalised sum to do it, because the stored profile is
+  normalised.
+- Repeated updates would accumulate floating-point error across writes. That
+  is what the project's determinism guards exist to prevent, for example
+  summing interactions in a fixed order.
+- Rebuilding gives the same vector for the same history, whatever the order or
+  timing in which the interactions arrived.
+- The optimisation is unnecessary. Rebuilding all 2,000 profiles takes 1,097 ms
+  at its measured maximum (`docs/measurements.md` section 3), so one profile
+  costs well under a millisecond.
+
+A scheduled reconciliation job rebuilds every profile at the current time. It
+runs nightly at 03:00 UTC (migration V10). Cron expressions are read in UTC,
 the zone of the scheduler's own clock, whatever the host's zone.
 
 **Which jobs are seeded enabled is decided by what a job does.** A job that
@@ -183,9 +203,11 @@ Settled 2026-12-10. This supersedes the wording in V5's comment, that every job
 waits for an administrator; V5 itself is not edited, because changing an
 applied migration changes its checksum.
 
-There must be a test asserting that the incremental result agrees with a full
-recompute within a stated epsilon. If it does not, the decay or weighting
-implementation is wrong.
+There must be a test asserting that the same history gives the same profile,
+bit for bit, whatever order it arrives in. This replaces the
+incremental-against-recompute epsilon test, which has nothing to compare now
+that there is one computation (`ProfileCalculatorTest`, "Interactions in any
+order give the same profile, bit for bit").
 
 ## 4. Testing rule
 
@@ -367,7 +389,7 @@ there is one description of the increment and not two that can disagree.
 | Customers imported | 2,000 |
 | Visual model | Plain ViT-B/16 (not fine-tuned) |
 | FAISS | Dropped 2026-12-08 against a measurement: brute force is 2.29 ms median at this catalogue size. See section 3a |
-| Customer profiles | Stored, incrementally updated, nightly reconciliation job |
+| Customer profiles | Stored, rebuilt from history on every write, nightly reconciliation job (section 3a) |
 | Migration tool | Flyway (plain SQL, Postgres only) |
 | Java version | 21 |
 
