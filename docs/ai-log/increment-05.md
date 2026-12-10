@@ -130,7 +130,7 @@ Every pair below is a failing-test commit followed by its implementation:
 
 | Failing tests | Implementation |
 |---|---|
-| `99662ed` | `8dbc3df` |
+| `99662ed` (backend toggle only) | `8dbc3df` (toggle, plus the whole frontend: see below) |
 | `ffcc2e2` | `14905cc` |
 | `e9be94f` | `60b3cfe` |
 | `4e285b8` (corrected in `9d126bc`) | `5fd2f80` |
@@ -139,10 +139,16 @@ Every pair below is a failing-test commit followed by its implementation:
 | `81ac6ff` | `d4cb5fb` |
 | `351f142` | `50b4a8a` |
 
-**One exception.** `f672a0e`, the recommendation endpoint, holds its tests
-(`RecommendationApiTest`, 267 lines) and the controller in one commit. The
-history cannot show that the tests failed first, so for that story the
-test-first claim is not supported.
+**Exceptions.** The history cannot show test-first for four commits. The
+first draft of this log named only the first of them; the reviewer found the
+other three.
+
+- `f672a0e`, the recommendation endpoint, holds its tests (`RecommendationApiTest`, 267 lines) in the same commit as the controller.
+- `8dbc3df` holds the whole React frontend together with its Vitest tests: 24 files and 4,228 lines. The failing-test commit paired with it, `99662ed`, covers only the backend toggle.
+- `75c519b` holds the product-image feature (`ProductImageController`, `ProductImage.jsx`) in the same commit as its tests.
+- `99d1460` adds `ConfigurationCompletenessTest` after the fix it checks, which went in with `75c519b`.
+
+For those stories the test-first claim is not supported.
 
 The full suite is 393 tests, 0 failures. It passes with no live model: during
 a full run, Ollama's request log showed zero requests. The service could not
@@ -167,7 +173,47 @@ Recorded because these are the evidence that verification was real.
 
 ### Reviewer and adversarial tester
 
-- `reviewer` findings: *pending*.
+**`reviewer` agent**, run on `git diff main...HEAD` (35 commits) on
+2026-12-10. PR #4 was merged before its findings were recorded here, which is
+out of the order in CLAUDE.md section 9a. They are recorded on
+`increment/05-review-findings`.
+
+It found no violation of the service boundary:
+
+- the frontend calls only `/api/**`;
+- the validator, not the model, decides;
+- no secrets are committed;
+- every admin endpoint is restricted to `ADMIN`;
+- `JobStore`'s SQL is parameterised;
+- Caffeine is the only dependency added, and it is the one section 10 lists.
+
+Each finding below was checked against the code before being recorded.
+
+| Defect | Finding | Checked |
+|---|---|---|
+| 19 | A timed-out job keeps running, and its retry overlaps it | Confirmed in the code |
+| 20 | A retry can be stranded in `FAILED` by a trigger between two writes | Confirmed in the code |
+| 21 | The validator passes fabricated counts stated in words, and counts attached to the wrong attribute | Confirmed: the parser accepts an empty `claims` list, and rule 3 sees digits only |
+| 22 | No failure handling or timeout around sources, while four documents say it exists | Confirmed |
+| 23 | Policy-engine and explanation types serialised to HTTP, against section 2b | Confirmed |
+| 24 | `DEMO_EMAIL` and `DEMO_PASSWORD` silently dropped | Confirmed in the `75c519b` diff |
+| 25 | Unbounded retry settings overflow the backoff | Confirmed |
+
+**Recorded, not yet checked:**
+
+- **The explanation queue is unbounded.** The worker is a single-thread executor, so any customer can queue generations without limit by varying `limit` or the product order.
+- **Reconciliation holds row locks for its whole run.** It is one transaction over all 2,000 profiles, so for about 17 s a customer's interaction can block or collide with it.
+- **`explanations.start()` runs synchronously inside the recommendation request.** It is not wrapped, so an exception there would fail the response. Whether it can throw there is unconfirmed.
+- **A duplicate-generation race.** A small check-then-act race in `ExplanationRequests` can generate the same key twice.
+
+**Observations against CLAUDE.md itself:**
+
+- **Logging.** There is no correlation id anywhere, and policy decisions are not logged (section 7).
+- **The no-annotation rule.** Section 2's clarification names the deciding classes only for `policy`, so whether `RecommendationOrchestrator`, which is `@Service`, honours the rule is ambiguous.
+- **V6.** The migration does not increase `version`.
+
+Every defect is open. Defects 19 to 22 each need the author's decision before
+a fix. Defect 21 needs one before a test can even say what "correct" is.
 - `adversarial-tester`: *not run in this increment. Author: decide whether to run it on the scheduler or the validator before the PR.*
 
 ### Defects logged
@@ -212,6 +258,7 @@ them.
 ## Still open
 
 - **The explanation measurement.** It settles the read timeout and the first-attempt, retry and fallback rates.
+- **Defects 19 to 25**, from the review.
 - **OpenAPI documentation.** CLAUDE.md section 7 requires it, and `springdoc-openapi` is in the section 10 dependency list, but it was never added. Found while writing the README.
 - The frontend does not display explanations.
 - The blocked-too-long warning is not built, and there is no cancel endpoint.
