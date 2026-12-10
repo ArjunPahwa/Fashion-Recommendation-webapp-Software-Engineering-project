@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Section 6 of docs/design/scheduler.md: three attempts, backoff doubling from
@@ -36,6 +37,25 @@ class RetryPolicyTest {
         assertEquals(Duration.ofSeconds(60), DEFAULT.backoffAfter(1));
         assertEquals(Duration.ofSeconds(120), DEFAULT.backoffAfter(2));
         assertEquals(Duration.ofSeconds(240), DEFAULT.backoffAfter(3));
+    }
+
+    @Test
+    @DisplayName("At the largest settings the last wait is still positive (defect 25)")
+    void largestSettingsDoNotOverflow() {
+        RetryPolicy largest = new RetryPolicy(RetryPolicy.MAX_ATTEMPTS, RetryPolicy.MAX_BACKOFF_SECONDS);
+
+        assertEquals(10, RetryPolicy.MAX_ATTEMPTS);
+        assertEquals(3600, RetryPolicy.MAX_BACKOFF_SECONDS);
+        assertEquals(Duration.ofSeconds(3600L * 256), largest.backoffAfter(RetryPolicy.MAX_ATTEMPTS - 1));
+    }
+
+    @Test
+    @DisplayName("Settings past the limits are refused, not computed (defect 25)")
+    void settingsPastTheLimitsAreRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new RetryPolicy(11, 60));
+        assertThrows(IllegalArgumentException.class, () -> new RetryPolicy(3, 3601));
+        assertThrows(IllegalArgumentException.class, () -> new RetryPolicy(0, 60));
+        assertThrows(IllegalArgumentException.class, () -> new RetryPolicy(3, -1));
     }
 
     @Test

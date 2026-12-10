@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -13,6 +15,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -198,6 +201,31 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                         .content("{\"enabled\":true}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("validation_failed"));
+    }
+
+    @Test
+    @DisplayName("Retry settings past the limits are rejected by the API (defect 25)")
+    void retrySettingsAreBounded() throws Exception {
+        String token = adminToken();
+        for (String settings : List.of("\"maxAttempts\":11,\"backoffSeconds\":60",
+                "\"maxAttempts\":3,\"backoffSeconds\":3601")) {
+            mockMvc.perform(put(JOBS + "/PROFILE_RECONCILIATION")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"enabled\":false,\"cronExpression\":null,\"dependsOn\":null,"
+                                    + settings + ",\"maxDurationMs\":240000,\"version\":0}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value("validation_failed"));
+        }
+    }
+
+    @Test
+    @DisplayName("Retry settings past the limits are refused by the database too (defect 25)")
+    void databaseBoundsRetrySettings() {
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE job_definition SET max_attempts = 11 WHERE name = 'PROFILE_RECONCILIATION'"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE job_definition SET backoff_seconds = 3601 WHERE name = 'PROFILE_RECONCILIATION'"));
     }
 
     // ---------------------------------------------------------------- helpers

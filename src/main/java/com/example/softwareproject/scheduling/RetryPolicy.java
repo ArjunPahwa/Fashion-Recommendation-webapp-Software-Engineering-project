@@ -9,6 +9,10 @@ import java.util.Optional;
  */
 public record RetryPolicy(int maxAttempts, int backoffSeconds) {
 
+    /** Defect 25: the largest settings allowed. Not yet enforced. */
+    public static final int MAX_ATTEMPTS = 10;
+    public static final int MAX_BACKOFF_SECONDS = 3600;
+
     /** The wait after the given attempt fails. */
     public Duration backoffAfter(int failedAttempt) {
         return Duration.ofSeconds((long) backoffSeconds << (failedAttempt - 1));
