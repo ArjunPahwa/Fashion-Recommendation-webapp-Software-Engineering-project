@@ -116,7 +116,13 @@ class MeasurementHarness extends AbstractIntegrationTest {
         }
         assertEquals(CATALOGUE_SIZE, jdbc.queryForObject("SELECT count(*) FROM product", Integer.class),
                 "the measurement is of the real catalogue or it is of nothing");
-        installRepresentativePolicies();
+        // measure.policies=none measures the same requests with the policy
+        // engine given nothing to do, so its cost is a difference between two
+        // measured runs rather than an assumption.
+        jdbc.update("DELETE FROM policy");
+        if (!"none".equals(System.getProperty("measure.policies", "representative"))) {
+            installRepresentativePolicies();
+        }
     }
 
     // ---------------------------------------------------------------- latency
@@ -163,7 +169,7 @@ class MeasurementHarness extends AbstractIntegrationTest {
         report.put("orchestrator_stages_ms", perStage);
         report.put("orchestrator_total_ms", stats(total));
         report.put("http_request_ms", stats(http));
-        write("latency", report);
+        write("latency-" + System.getProperty("measure.policies", "representative"), report);
     }
 
     private void request(String token) throws Exception {
@@ -341,7 +347,6 @@ class MeasurementHarness extends AbstractIntegrationTest {
      * them the policy stages would be measured doing nothing.
      */
     private void installRepresentativePolicies() {
-        jdbc.update("DELETE FROM policy");
         policies.save(new Policy("no-repurchase", "never recommend what was bought",
                 Policy.Scope.CANDIDATE, Policy.Type.HARD, 1, true,
                 ConditionGroup.all(new Condition(ConditionField.PRODUCT_PURCHASED_BY_USER,

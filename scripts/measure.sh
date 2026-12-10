@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs the measurement harness behind docs/measurements.md.
 #
-#   ./scripts/measure.sh latency        recommendation latency, per stage and over HTTP
+#   ./scripts/measure.sh latency        recommendation latency, per stage and over HTTP,
+#                                       with three representative policies enabled
+#                                       (MEASURE_POLICIES=none for no policies)
 #   ./scripts/measure.sh jobs           scheduler job run times
 #   ./scripts/measure.sh explanations   explanation validation rates against Ollama
 #
@@ -35,6 +37,7 @@ mkdir -p target/measurements
     echo "java:   $(java -version 2>&1 | head -1)"
     echo "ollama: $(ollama --version 2>/dev/null || echo 'not installed')"
     echo "commit: $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (uncommitted changes)')"
+    echo "policies: ${MEASURE_POLICIES:-representative}"
 } > "target/measurements/machine-$part.txt"
 
 # Only the explanations part may reach the model. Every recommendation request
@@ -56,6 +59,7 @@ fi
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dmeasurement.excluded=none \
     -Dmeasure.parts="$part" \
+    -Dmeasure.policies="${MEASURE_POLICIES:-representative}" \
     -Dmeasure.runs="${MEASURE_RUNS:-1000}" \
     -Dmeasure.warmup="${MEASURE_WARMUP:-200}" \
     -Dmeasure.job.rounds="${MEASURE_JOB_ROUNDS:-10}" \
