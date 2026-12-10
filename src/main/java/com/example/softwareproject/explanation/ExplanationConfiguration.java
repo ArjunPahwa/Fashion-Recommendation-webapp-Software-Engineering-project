@@ -23,7 +23,7 @@ class ExplanationConfiguration {
             @Value("${app.ollama.model}") String model,
             @Value("${app.ollama.connect-timeout-ms}") long connectTimeoutMs,
             @Value("${app.ollama.read-timeout-ms}") long readTimeoutMs) {
-        return new OllamaExplanationModel(url, model,
+        return new OllamaExplanationModel(url, model, 42,
                 Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs));
     }
 

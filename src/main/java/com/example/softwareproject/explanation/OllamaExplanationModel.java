@@ -32,7 +32,8 @@ public class OllamaExplanationModel implements ExplanationModel {
     private final Duration readTimeout;
     private final HttpClient client;
 
-    public OllamaExplanationModel(String baseUrl, String model, Duration connectTimeout, Duration readTimeout) {
+    public OllamaExplanationModel(String baseUrl, String model, int seed,
+                                  Duration connectTimeout, Duration readTimeout) {
         this.endpoint = URI.create(baseUrl.replaceAll("/+$", "") + "/api/generate");
         this.model = model;
         this.readTimeout = readTimeout;

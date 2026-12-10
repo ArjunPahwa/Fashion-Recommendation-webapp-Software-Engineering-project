@@ -45,13 +45,16 @@ class OllamaExplanationModelTest {
         assertTrue(request.get().contains("\"stream\":false"), request.get());
         assertTrue(request.get().contains("\"format\":\"json\""), request.get());
         assertTrue(request.get().contains("the prompt"), request.get());
+        // Fixed sampling, so a measured validation rate can be reproduced.
+        assertTrue(request.get().contains("\"temperature\":0"), request.get());
+        assertTrue(request.get().contains("\"seed\":42"), request.get());
     }
 
     @Test
     @DisplayName("Nothing listening is unavailable")
     void unreachable() {
         OllamaExplanationModel model = new OllamaExplanationModel(
-                "http://localhost:1", "qwen2.5:7b", Duration.ofSeconds(1), Duration.ofSeconds(1));
+                "http://localhost:1", "qwen2.5:7b", 42, Duration.ofSeconds(1), Duration.ofSeconds(1));
         assertThrows(ModelUnavailableException.class, () -> model.generate("p"));
     }
 
@@ -71,7 +74,7 @@ class OllamaExplanationModelTest {
 
     private OllamaExplanationModel model(Duration readTimeout) {
         return new OllamaExplanationModel("http://localhost:" + server.getAddress().getPort(),
-                "qwen2.5:7b", Duration.ofSeconds(1), readTimeout);
+                "qwen2.5:7b", 42, Duration.ofSeconds(1), readTimeout);
     }
 
     private void start(int status, String body, long delayMs, AtomicReference<String> request) throws IOException {
