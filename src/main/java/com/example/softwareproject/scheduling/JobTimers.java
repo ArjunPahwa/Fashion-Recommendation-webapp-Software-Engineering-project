@@ -37,7 +37,11 @@ public class JobTimers {
         this(taskScheduler, scheduler, true);
     }
 
-    /** enabled is not yet honoured: defect 34's failing tests come first. */
+    /**
+     * With enabled false, register() does nothing: no timer is scheduled and
+     * none is reported. The test configuration sets it (defect 34), so a
+     * seeded schedule cannot fire inside a test run.
+     */
     public JobTimers(TaskScheduler taskScheduler, JobScheduler scheduler, boolean enabled) {
         this.taskScheduler = taskScheduler;
         this.scheduler = scheduler;
@@ -45,6 +49,9 @@ public class JobTimers {
     }
 
     public synchronized void register(JobDefinition definition) {
+        if (!enabled) {
+            return;
+        }
         Registration previous = registrations.remove(definition.name());
         if (previous != null) {
             previous.future().cancel(false);

@@ -19,9 +19,10 @@ import java.util.stream.Collectors;
  * Wires the plain-Java scheduler into the application: the real jobs, the
  * system clock, a logging listener, cron timers and the tick.
  *
- * The tick can be switched off (app.scheduler.tick-enabled), which the test
- * configuration does so that nothing runs that a test did not ask for. Timers
- * stay registered either way, so that re-registration is observable.
+ * The tick (app.scheduler.tick-enabled) and the cron timers
+ * (app.scheduler.timers-enabled) can each be switched off, and the test
+ * configuration switches off both, so that nothing runs that a test did not
+ * ask for. SchedulerTimersTest switches the timers back on to test them.
  */
 @Configuration
 class SchedulingConfiguration {
