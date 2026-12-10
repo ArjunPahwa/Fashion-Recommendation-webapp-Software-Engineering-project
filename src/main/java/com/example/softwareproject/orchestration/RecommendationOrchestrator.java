@@ -88,16 +88,22 @@ public class RecommendationOrchestrator {
     }
 
     public Recommendations recommend(UUID customerId, int limit) {
+        Map<String, Long> stages = new LinkedHashMap<>();
+        long mark = System.nanoTime();
+
         CustomerContextQueries.CustomerContext customer = customers.forCustomer(customerId);
         List<Policy> enabled = policies.loadEnabled().policies();
         EvaluationContext context = contextFor(customer);
+        mark = lap(stages, "context", mark);
 
         SourceSelection selection = sourceSelector.select(
                 EnumSet.copyOf(sources.stream().map(CandidateSource::source).toList()),
                 enabled, context);
+        mark = lap(stages, "source_selection", mark);
 
         Map<Candidate.Source, List<SourceCandidate>> retrieved =
-                retrieve(customerId, selection.sources(), customer);
+                retrieve(customerId, selection.sources(), customer, stages);
+        mark = System.nanoTime();
 
         List<Candidate.Source> used = new ArrayList<>();
         List<Candidate.Source> empty = new ArrayList<>();
@@ -109,16 +115,21 @@ public class RecommendationOrchestrator {
         }
 
         List<FusedCandidate> fused = fusion.fuse(retrieved);
+        mark = lap(stages, "fusion", mark);
         if (fused.isEmpty()) {
             // An empty list is a legitimate outcome of a working system under
             // failure, not an error. Returning one is what lets the response
             // say why, which a 500 would hide.
             return new Recommendations(List.of(), List.of(), List.of(), List.copyOf(used),
-                    List.copyOf(empty), true, "NO_CANDIDATES", Map.of());
+                    List.copyOf(empty), true, "NO_CANDIDATES",
+                    java.util.Collections.unmodifiableMap(stages));
         }
 
         List<Candidate> candidates = candidatesFor(fused, customer);
+        mark = lap(stages, "candidates", mark);
+
         CandidateEvaluation evaluation = evaluator.evaluate(candidates, enabled, context);
+        mark = lap(stages, "policy_evaluation", mark);
 
         // The post-ranking phase decides which of the ranked candidates are
         // returned. It needs product attributes, which the evaluation's scored
@@ -129,6 +140,7 @@ public class RecommendationOrchestrator {
 
         PostRankingEvaluation selected = postRanking.select(ranked, enabled, context, limit);
         List<String> products = selected.productIds();
+        lap(stages, "post_ranking", mark);
 
         List<PolicyApplication> applications = new ArrayList<>(evaluation.applications());
         applications.addAll(selected.applications());
@@ -142,7 +154,15 @@ public class RecommendationOrchestrator {
                     customerId, used, empty, reason);
         }
         return new Recommendations(products, List.copyOf(applications), selected.overrides(),
-                List.copyOf(used), List.copyOf(empty), degraded, reason, Map.of());
+                List.copyOf(used), List.copyOf(empty), degraded, reason,
+                java.util.Collections.unmodifiableMap(stages));
+    }
+
+    /** Records the time since {@code since} under {@code stage}, and returns now. */
+    private static long lap(Map<String, Long> stages, String stage, long since) {
+        long now = System.nanoTime();
+        stages.put(stage, now - since);
+        return now;
     }
 
     /**
@@ -159,7 +179,7 @@ public class RecommendationOrchestrator {
      */
     private Map<Candidate.Source, List<SourceCandidate>> retrieve(
             UUID customerId, Set<Candidate.Source> selected,
-            CustomerContextQueries.CustomerContext customer) {
+            CustomerContextQueries.CustomerContext customer, Map<String, Long> stages) {
 
         RetrievalRequest request = new RetrievalRequest(
                 customerId, customer.profileVector(), catalog.vectorsOrNull(), POOL_PER_SOURCE);
@@ -169,7 +189,9 @@ public class RecommendationOrchestrator {
             if (!selected.contains(source.source())) {
                 continue;
             }
+            long started = System.nanoTime();
             retrieved.put(source.source(), source.retrieve(request));
+            lap(stages, "retrieval." + source.source(), started);
         }
         return retrieved;
     }
