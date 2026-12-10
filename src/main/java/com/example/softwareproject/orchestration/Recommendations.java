@@ -5,6 +5,7 @@ import com.example.softwareproject.policy.PolicyApplication;
 import com.example.softwareproject.policy.PostRankingEvaluation;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * The outcome of one recommendation request.
@@ -18,6 +19,10 @@ import java.util.List;
  * `applications` carries every policy effect that produced this order, so the
  * answer can be explained without re-running anything.
  *
+ * `stageNanos` is how long each pipeline stage took, in pipeline order, for
+ * the per-stage latency measurement CLAUDE.md section 7 requires. Internal:
+ * it is not part of the HTTP response.
+ *
  * `overrides` carries the caps that matched but lost to an earlier one. A
  * policy that was enabled and did nothing is the confusion the whole engine is
  * built to prevent, so it travels with the result rather than only reaching a
@@ -30,5 +35,6 @@ public record Recommendations(
         List<Candidate.Source> sourcesUsed,
         List<Candidate.Source> sourcesEmpty,
         boolean degraded,
-        String reason) {
+        String reason,
+        Map<String, Long> stageNanos) {
 }

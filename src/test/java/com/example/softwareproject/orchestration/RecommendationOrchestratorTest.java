@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -231,6 +232,29 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
                 "every source is now either disabled or empty");
         assertTrue(result.degraded());
         assertFalse(result.sourcesUsed().contains(Candidate.Source.POPULARITY));
+    }
+
+    // ------------------------------------------------------- stage timings
+
+    @Test
+    @DisplayName("Every pipeline stage is timed, in pipeline order")
+    void stagesAreTimed() {
+        // CLAUDE.md section 7 asks for latency per pipeline stage. Timed
+        // inside the orchestrator, so the measurement is of the code a request
+        // runs rather than of a harness's copy of it.
+        Recommendations result = orchestrator.recommend(CUSTOMER, 5);
+
+        Map<String, Long> stages = result.stageNanos();
+        assertEquals(List.of("context", "source_selection", "fusion", "candidates",
+                        "policy_evaluation", "post_ranking"),
+                stages.keySet().stream().filter(stage -> !stage.startsWith("retrieval.")).toList());
+        for (Candidate.Source source : result.sourcesUsed()) {
+            assertTrue(stages.containsKey("retrieval." + source), stages.toString());
+        }
+        for (Candidate.Source source : result.sourcesEmpty()) {
+            assertTrue(stages.containsKey("retrieval." + source), stages.toString());
+        }
+        assertTrue(stages.values().stream().allMatch(nanos -> nanos >= 0), stages.toString());
     }
 
     // ----------------------------------------------------- the post-ranking cap

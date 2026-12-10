@@ -114,7 +114,7 @@ public class RecommendationOrchestrator {
             // failure, not an error. Returning one is what lets the response
             // say why, which a 500 would hide.
             return new Recommendations(List.of(), List.of(), List.of(), List.copyOf(used),
-                    List.copyOf(empty), true, "NO_CANDIDATES");
+                    List.copyOf(empty), true, "NO_CANDIDATES", Map.of());
         }
 
         List<Candidate> candidates = candidatesFor(fused, customer);
@@ -142,7 +142,7 @@ public class RecommendationOrchestrator {
                     customerId, used, empty, reason);
         }
         return new Recommendations(products, List.copyOf(applications), selected.overrides(),
-                List.copyOf(used), List.copyOf(empty), degraded, reason);
+                List.copyOf(used), List.copyOf(empty), degraded, reason, Map.of());
     }
 
     /**
