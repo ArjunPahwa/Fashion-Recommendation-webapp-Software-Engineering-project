@@ -28,7 +28,7 @@ approved proposal is the specification it answers to.
   - Duplicate runs are prevented in the database.
   - Runs orphaned by a crash are recovered through heartbeats.
 - **Explanations** are generated asynchronously and never delay a recommendation.
-  - The model must return structured claims, and seven rules check every claim against the customer's purchase evidence.
+  - The model never writes a number. It writes placeholders such as `{colour_group.count}`, eight rules check them against the customer's purchase evidence, and only then does Spring Boot fill in the counts and values.
   - A rejected explanation is retried up to three attempts. After that, or whenever the model is unreachable, the response falls back to a template and says so.
 - **Security** uses JWT authentication with BCrypt password hashing and two roles, `CUSTOMER` and `ADMIN`. Every policy, job and import endpoint is admin-only.
 

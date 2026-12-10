@@ -381,6 +381,7 @@ messages of section 5.
 - **Placeholders.** `{attribute}` is replaced by the attribute's value, and `{attribute.count}` by the customer's purchase count for that value. The attribute is one of `product_type`, `colour_group`, `product_group` and `department`.
 - **No `claims` array.** The placeholders are the claims: each names an evidence attribute, and the server, not the model, supplies the fact. A `claims` field, if one is sent, is ignored. Two declarations of the same fact could disagree, so there is one.
 - **Order of work.** The validator checks the text as the model wrote it, with the placeholders still in. Only text that passes is rendered.
+- **The prompt no longer shows counts.** For each attribute it gives the value and either "no purchases" or an instruction to use `{attribute.count}`. The model needs to know which counts are zero, for rule 5, but it never needs the number itself, so it is never given one to copy or misstate.
 
 ### 12.2 The rules
 

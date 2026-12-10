@@ -14,26 +14,33 @@ import java.util.TreeMap;
 public final class PromptBuilder {
 
     /** Part of the cache key: a change to the prompt must not serve old output. */
-    public static final String PROMPT_VERSION = "v1";
+    public static final String PROMPT_VERSION = "v2";
 
     private static final String INSTRUCTIONS = """
             You write short explanations of why fashion products were recommended to a customer.
-            Use only the evidence below. For each product, the evidence gives its attribute values and
-            how many of the customer's previous purchases carried each value. Counts are exact.
+            Use only the evidence below. For each product, the evidence lists its attributes, and for
+            each one whether the customer has bought items with that value before.
+
+            You never write a number or an attribute value yourself. You write placeholders, and the
+            exact values and counts are filled in afterwards:
+            - {colour_group} is replaced by the product's colour, {colour_group.count} by how many of
+              the customer's purchases had that colour. The same works for product_type, product_group
+              and department.
+            - Example: "Previous purchases recorded: {colour_group.count} in {colour_group}."
 
             Rules:
             - One or two sentences per product.
-            - Every factual statement about the customer's purchases must appear in "claims" with the
-              attribute, the value exactly as given, and the count exactly as given.
-            - Do not write any number other than a count you claim. No sizes, prices or codes.
-            - A count of zero means no previous purchases: say so in words, never as the numeral 0.
+            - Never write digits or amount words (one, two, twice, several, a few, many, and so on).
+              Only a {attribute.count} placeholder may state an amount.
+            - Put each {attribute.count} in the same sentence as its {attribute}.
+            - Where the evidence says "no purchases", never use {attribute.count} for it. If you
+              mention {attribute}, say in the same sentence that there are no previous purchases.
             - Purchase counts describe behaviour, not taste. Never use the words preference, preferred,
               prefers, favourite, favorite, loves, likes or enjoys.
-            - Only claim the attributes listed in the evidence.
+            - Only use the attributes listed for that product.
 
             Answer with JSON only, in exactly this shape:
-            {"explanations":[{"productId":"...","rank":1,"text":"...",
-              "claims":[{"attribute":"colour_group","value":"...","count":0}]}]}
+            {"explanations":[{"productId":"...","rank":1,"text":"..."}]}
             """;
 
     public static String initial(List<Evidence> evidence) {
@@ -61,9 +68,11 @@ public final class PromptBuilder {
             block.append("product ").append(item.productId()).append(" (rank ").append(rank++).append(")\n");
             for (String attribute : Evidence.ATTRIBUTES) {
                 if (item.attributes().containsKey(attribute)) {
-                    block.append("  ").append(attribute).append(" = \"")
-                            .append(item.attributes().get(attribute)).append("\", purchased ")
-                            .append(item.counts().get(attribute)).append(" times\n");
+                    block.append("  {").append(attribute).append("} = \"")
+                            .append(item.attributes().get(attribute)).append("\", ")
+                            .append(item.counts().get(attribute) == 0 ? "no purchases"
+                                    : "has purchases: use {" + attribute + ".count}")
+                            .append('\n');
                 }
             }
         }

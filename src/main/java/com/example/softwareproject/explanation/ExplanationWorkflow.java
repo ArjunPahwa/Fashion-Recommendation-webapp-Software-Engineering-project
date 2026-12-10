@@ -110,7 +110,9 @@ public final class ExplanationWorkflow {
                     List<Violation> violations = validator.validate(explanation, byId);
                     if (violations.isEmpty()) {
                         record(customerId, id, attempt, AttemptRecord.Outcome.VALID, List.of(), latency);
-                        done.put(id, new Explanation(id, explanation.text(),
+                        // Section 12.1: only now, validated, are the
+                        // evidence's values and counts written in.
+                        done.put(id, new Explanation(id, ExplanationRenderer.render(explanation.text(), byId.get(id)),
                                 Explanation.Source.GENERATED, attempt));
                     } else {
                         record(customerId, id, attempt, AttemptRecord.Outcome.INVALID,
@@ -126,7 +128,8 @@ public final class ExplanationWorkflow {
         for (Evidence item : evidence) {
             Explanation generated = done.get(item.productId());
             explanations.add(generated != null ? generated : new Explanation(item.productId(),
-                    ExplanationTemplate.from(item, rank).text(), Explanation.Source.TEMPLATE,
+                    ExplanationRenderer.render(ExplanationTemplate.from(item, rank).text(), item),
+                    Explanation.Source.TEMPLATE,
                     Math.max(1, attemptsMade.getOrDefault(item.productId(), 0))));
             rank++;
         }
