@@ -212,8 +212,24 @@ Each finding below was checked against the code before being recorded.
 - **The no-annotation rule.** Section 2's clarification names the deciding classes only for `policy`, so whether `RecommendationOrchestrator`, which is `@Service`, honours the rule is ambiguous.
 - **V6.** The migration does not increase `version`.
 
-Every defect is open. Defects 19 to 22 each need the author's decision before
-a fix. Defect 21 needs one before a test can even say what "correct" is.
+**Fixing the review findings.** All seven defects were fixed on
+`increment/05-review-findings`. Each fix was put to the author as a fork
+first, then built with its failing test committed before the fix:
+
+| Defect | Author's decision | Failing test, then fix |
+|---|---|---|
+| 19 | The scheduler waits for a timed-out worker to exit, rather than relying on jobs to honour interruption | `b1eba5a`, then `aa87991` |
+| 20 | The two moves of a failed attempt commit in one transaction, rather than widening the index | `45d2d83`, then `e3c3661` |
+| 21 | The server fills in every number (design section 12): the model writes placeholders for values and counts, the claims array is dropped, and numbers and vague amounts are forbidden | Design `6517bd3`; tests `08eb4dc`; fix `96bcbf2` |
+| 22 | Sources run concurrently with time limits, 140 ms each within a 150 ms budget: ten times the slowest measured maximum | `284075e`, then `52b5bb7` |
+| 23 | Records from another layer are forbidden in a response; enums are allowed, and CLAUDE.md section 2b now says so | `ae97ea4`, then `d789f58` |
+| 24 | `DEMO_EMAIL` and `DEMO_PASSWORD` are restored | `b858fea`, then `4bc3e76` |
+| 25 | At most 10 attempts and 3,600 s of backoff, enforced by the API, the code and the database | `e6569fc`, then `ede7c7f` |
+
+Two of the fixes taught something the review had not:
+
+- **Defect 19.** The first version of the fix checked the worker's `Future`, and the new test still failed. A cancelled `Future` reports itself done at once while its thread keeps running, so the worker now signals its own exit.
+- **Defect 23.** The architecture test written for it found twelve enum fields beyond the two records the reviewer named. Which of them counted as leaks was put to the author rather than decided.
 - `adversarial-tester`: *not run in this increment. Author: decide whether to run it on the scheduler or the validator before the PR.*
 
 ### Defects logged
@@ -258,7 +274,12 @@ them.
 ## Still open
 
 - **The explanation measurement.** It settles the read timeout and the first-attempt, retry and fallback rates.
-- **Defects 19 to 25**, from the review.
+- **Four reviewer findings not yet checked:**
+  - the unbounded explanation queue;
+  - reconciliation's row locks;
+  - `explanations.start` running synchronously inside the recommendation request;
+  - a duplicate-generation race in `ExplanationRequests`.
+- **An explanation programming error shows as `PENDING` indefinitely.** Each poll retries and fails the same way, rather than falling back to a template. This is an observation, not a decision.
 - **OpenAPI documentation.** CLAUDE.md section 7 requires it, and `springdoc-openapi` is in the section 10 dependency list, but it was never added. Found while writing the README.
 - The frontend does not display explanations.
 - The blocked-too-long warning is not built, and there is no cancel endpoint.
