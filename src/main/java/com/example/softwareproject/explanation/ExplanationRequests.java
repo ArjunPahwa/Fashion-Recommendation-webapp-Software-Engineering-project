@@ -53,6 +53,14 @@ public final class ExplanationRequests {
     private final Cache<String, ExplanationResult> results;
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Runs between a cache miss and claiming the key: where defect 29's race
+     * lives. A test sets it to finish a generation at exactly that moment,
+     * which no amount of real concurrency could do reliably. Does nothing
+     * otherwise.
+     */
+    volatile Runnable betweenMissAndClaim = () -> { };
+
     public ExplanationRequests(ExplanationWorkflow workflow, String modelName, Executor executor) {
         this(workflow, modelName, executor, Ticker.systemTicker());
     }
@@ -76,6 +84,7 @@ public final class ExplanationRequests {
         if (results.getIfPresent(key) != null) {
             return Status.READY;
         }
+        betweenMissAndClaim.run();
         if (inFlight.add(key)) {
             executor.execute(() -> {
                 try {

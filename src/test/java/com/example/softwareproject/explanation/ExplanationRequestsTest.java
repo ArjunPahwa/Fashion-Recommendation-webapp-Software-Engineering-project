@@ -8,6 +8,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.time.Duration;
@@ -151,6 +152,82 @@ class ExplanationRequestsTest {
         nanos.addAndGet(Duration.ofHours(23).toNanos());
 
         assertEquals(READY, requests.request(CUSTOMER, List.of(top())));
+    }
+
+    // ------------------------------------------- defects 28, 29 and 30
+
+    @Test
+    @DisplayName("A full queue answers at once with templates, kept for a minute (defect 28)")
+    void fullQueueGivesTemplatesAtOnce() {
+        AtomicLong nanos = new AtomicLong();
+        AtomicInteger rejections = new AtomicInteger(1);
+        Executor fullOnce = work -> {
+            if (rejections.getAndDecrement() > 0) {
+                throw new RejectedExecutionException("queue full");
+            }
+            queued.add(work);
+        };
+        ExplanationRequests requests = new ExplanationRequests(
+                new ExplanationWorkflow(model, attempts::add), "test-model", fullOnce, nanos::get);
+
+        assertEquals(READY, requests.request(CUSTOMER, List.of(top())), "not left PENDING behind a full queue");
+        ExplanationResult result = requests.ready(CUSTOMER, List.of(top())).orElseThrow();
+        assertEquals(ExplanationResult.Fallback.BUSY, result.fallback());
+        assertEquals(Explanation.Source.TEMPLATE, result.explanations().getFirst().source());
+        assertEquals("EXPLANATIONS_BUSY", ExplanationsResponse.from(result).reason());
+        assertEquals(0, calls.get());
+
+        nanos.addAndGet(Duration.ofSeconds(61).toNanos());
+        assertEquals(PENDING, requests.request(CUSTOMER, List.of(top())),
+                "after a minute the model is asked again, so the claim was released");
+        assertEquals(1, queued.size());
+    }
+
+    @Test
+    @DisplayName("Generation that throws caches templates for a minute instead of PENDING forever (defect 30)")
+    void failedGenerationGivesTemplates() {
+        AtomicLong nanos = new AtomicLong();
+        ExplanationModel broken = new ExplanationModel() {
+            @Override
+            public String name() {
+                return "test-model";
+            }
+
+            @Override
+            public String generate(String prompt) {
+                throw new IllegalStateException("a defect of the application's own");
+            }
+        };
+        ExplanationRequests requests = new ExplanationRequests(
+                new ExplanationWorkflow(broken, attempts::add), "test-model", manual, nanos::get);
+
+        requests.request(CUSTOMER, List.of(top()));
+        drain();
+
+        assertEquals(READY, requests.request(CUSTOMER, List.of(top())));
+        ExplanationResult result = requests.ready(CUSTOMER, List.of(top())).orElseThrow();
+        assertEquals(ExplanationResult.Fallback.GENERATION_FAILED, result.fallback());
+        assertEquals(Explanation.Source.TEMPLATE, result.explanations().getFirst().source());
+        assertEquals("GENERATION_FAILED", ExplanationsResponse.from(result).reason());
+
+        nanos.addAndGet(Duration.ofSeconds(61).toNanos());
+        assertEquals(PENDING, requests.request(CUSTOMER, List.of(top())), "tried again after a minute");
+    }
+
+    @Test
+    @DisplayName("A result that arrives between the cache miss and the claim is not generated again (defect 29)")
+    void resultArrivingDuringTheClaimIsNotRegenerated() {
+        requests.request(CUSTOMER, List.of(top()));
+        assertEquals(1, queued.size());
+
+        // The second request misses the cache; before it claims the key, the
+        // first generation finishes, stores its result and releases its claim.
+        requests.betweenMissAndClaim = this::drain;
+        ExplanationRequests.Status status = requests.request(CUSTOMER, List.of(top()));
+
+        assertEquals(READY, status);
+        assertTrue(queued.isEmpty(), "the same generation was queued a second time");
+        assertEquals(1, calls.get());
     }
 
     private final ExplanationModel unreachable = new ExplanationModel() {

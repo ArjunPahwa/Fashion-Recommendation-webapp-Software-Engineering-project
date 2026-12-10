@@ -29,7 +29,7 @@ class ExplanationConfiguration {
     }
 
     @Bean(destroyMethod = "shutdownNow")
-    ExecutorService explanationWorker() {
+    ExecutorService explanationWorker(@Value("${app.explanations.queue-capacity}") int queueCapacity) {
         return Executors.newSingleThreadExecutor(work -> {
             Thread thread = new Thread(work, "explanation-worker");
             thread.setDaemon(true);

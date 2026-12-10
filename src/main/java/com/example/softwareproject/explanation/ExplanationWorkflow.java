@@ -133,7 +133,8 @@ public final class ExplanationWorkflow {
                     Math.max(1, attemptsMade.getOrDefault(item.productId(), 0))));
             rank++;
         }
-        return new ExplanationResult(List.copyOf(explanations), unavailable);
+        return new ExplanationResult(List.copyOf(explanations),
+                unavailable ? ExplanationResult.Fallback.MODEL_UNAVAILABLE : null);
     }
 
     private void record(UUID customerId, String productId, int attempt, AttemptRecord.Outcome outcome,
