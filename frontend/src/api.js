@@ -1,0 +1,68 @@
+// Every call to Spring Boot goes through here.
+//
+// One place that attaches the token and one place that interprets a failure.
+// Spread across the views, a 401 would be handled four slightly different
+// ways and the fourth would be the one that silently rendered an empty list.
+
+import { token } from './session.js';
+
+export class ApiError extends Error {
+  constructor(status, body) {
+    super(`Request failed with ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function request(path, options = {}) {
+  const headers = { ...(options.headers ?? {}) };
+  const bearer = token();
+  if (bearer) {
+    headers.Authorization = `Bearer ${bearer}`;
+  }
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+
+  // A 204 and an empty body are not errors, and JSON.parse would throw on
+  // both. Read the text first and only parse when there is something to parse.
+  const text = await response.text();
+  const parsed = text.length === 0 ? null : JSON.parse(text);
+
+  if (!response.ok) {
+    throw new ApiError(response.status, parsed);
+  }
+  return parsed;
+}
+
+export function login(email, password) {
+  return request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+}
+
+export function products({ page = 0, size = 20 } = {}) {
+  return request(`/api/products?page=${page}&size=${size}`);
+}
+
+export function recommendations({ limit = 20 } = {}) {
+  return request(`/api/recommendations?limit=${limit}`);
+}
+
+export function policies() {
+  return request('/api/admin/policies');
+}
+
+export function setPolicyEnabled(id, enabled, version) {
+  return request(`/api/admin/policies/${encodeURIComponent(id)}/enabled`, {
+    method: 'PATCH',
+    body: { enabled, version },
+  });
+}

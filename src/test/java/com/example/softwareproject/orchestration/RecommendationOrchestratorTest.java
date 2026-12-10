@@ -3,6 +3,8 @@ package com.example.softwareproject.orchestration;
 import com.example.softwareproject.AbstractIntegrationTest;
 import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.policy.Candidate;
+import com.example.softwareproject.policy.PostRankingEvaluation;
+import com.example.softwareproject.policy.PolicyApplication;
 import com.example.softwareproject.policy.Policy;
 import com.example.softwareproject.policy.PolicyAction;
 import com.example.softwareproject.policy.PolicyStore;
@@ -22,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -229,6 +232,88 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
                 "every source is now either disabled or empty");
         assertTrue(result.degraded());
         assertFalse(result.sourcesUsed().contains(Candidate.Source.POPULARITY));
+    }
+
+    // ------------------------------------------------------- stage timings
+
+    @Test
+    @DisplayName("Every pipeline stage is timed, in pipeline order")
+    void stagesAreTimed() {
+        // CLAUDE.md section 7 asks for latency per pipeline stage. Timed
+        // inside the orchestrator, so the measurement is of the code a request
+        // runs rather than of a harness's copy of it.
+        Recommendations result = orchestrator.recommend(CUSTOMER, 5);
+
+        Map<String, Long> stages = result.stageNanos();
+        assertEquals(List.of("context", "source_selection", "fusion", "candidates",
+                        "policy_evaluation", "post_ranking"),
+                stages.keySet().stream().filter(stage -> !stage.startsWith("retrieval.")).toList());
+        for (Candidate.Source source : result.sourcesUsed()) {
+            assertTrue(stages.containsKey("retrieval." + source), stages.toString());
+        }
+        for (Candidate.Source source : result.sourcesEmpty()) {
+            assertTrue(stages.containsKey("retrieval." + source), stages.toString());
+        }
+        assertTrue(stages.values().stream().allMatch(nanos -> nanos >= 0), stages.toString());
+    }
+
+    // ----------------------------------------------------- the post-ranking cap
+
+    @Test
+    @DisplayName("A cap diversifies the result without returning fewer products")
+    void capDiversifiesTheResult() {
+        // Popularity alone fills the page with socks, because seven of the ten
+        // products are socks and socks sell. That is a correct ranking and a
+        // poor recommendation, which is what a diversity cap is for.
+        assertEquals(List.of("p-high", "f-01", "f-02", "f-03", "f-04"),
+                orchestrator.recommend(CUSTOMER, 5).products(),
+                "popularity alone");
+
+        policies.save(cap("two-per-group", 10, 2));
+
+        assertEquals(List.of("p-high", "f-01", "f-02", "p-mid", "p-low"),
+                orchestrator.recommend(CUSTOMER, 5).products(),
+                "two socks, then the other groups get a place");
+    }
+
+    @Test
+    @DisplayName("A product the cap passed over is attributed")
+    void cappedProductsAreAttributed() {
+        policies.save(cap("two-per-group", 10, 2));
+
+        List<PolicyApplication> applications =
+                orchestrator.recommend(CUSTOMER, 5).applications();
+
+        assertTrue(applications.stream().anyMatch(application ->
+                        application.effect() == PolicyApplication.Effect.CAPPED
+                                && application.productId().equals("f-03")
+                                && application.policyId().equals("two-per-group")),
+                "f-03 lost its place to the cap and must say so: " + applications);
+    }
+
+    @Test
+    @DisplayName("A second cap is reported as overridden rather than silently ignored")
+    void secondCapIsReportedAsOverridden() {
+        // Two caps are a configuration mistake. The engine picks one
+        // deterministically; the point of this test is that the administrator
+        // is told which one it dropped, instead of watching a rule do nothing.
+        policies.save(cap("loose", 10, 2));
+        policies.save(cap("strict", 20, 1));
+
+        Recommendations result = orchestrator.recommend(CUSTOMER, 5);
+
+        assertEquals(List.of("p-high", "f-01", "f-02", "p-mid", "p-low"), result.products(),
+                "the cap of two won, being first in (priority, id) order");
+        assertEquals(List.of(new PostRankingEvaluation.CapOverride("strict", 1)),
+                result.overrides());
+    }
+
+    private Policy cap(String id, int priority, int limit) {
+        return new Policy(id, "at most " + limit + " per group",
+                Policy.Scope.POST_RANKING, Policy.Type.HARD, priority, true,
+                ConditionGroup.all(new Condition(ConditionField.CONTEXT_REQUEST_TYPE,
+                        Condition.Operator.EQ, "HOMEPAGE")),
+                new PolicyAction.CapPerCategory(limit));
     }
 
     // ---------------------------------------------------------------- fixture

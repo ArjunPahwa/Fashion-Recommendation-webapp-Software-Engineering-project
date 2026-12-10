@@ -87,6 +87,21 @@ public class CustomerActivityService {
     }
 
     /**
+     * Recomputes every stored profile at the current time.
+     *
+     * @return how many customers were reconciled
+     */
+    @Transactional
+    public int reconcileProfiles() {
+        // Every customer, not only those with a profile: a customer whose
+        // history has become usable without a profile being written, or whose
+        // profile no longer has history behind it, is drift as well.
+        List<UUID> ids = customers.findAll().stream().map(Customer::getId).toList();
+        ids.forEach(this::recomputeProfile);
+        return ids.size();
+    }
+
+    /**
      * Rebuilds the profile from everything the customer has done.
      *
      * A customer with nothing usable left gets no row rather than a vector of

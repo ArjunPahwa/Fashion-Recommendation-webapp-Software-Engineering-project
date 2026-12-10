@@ -25,8 +25,7 @@ public final class CandidatePolicyEvaluator {
      * bit of a score, which changes the ranking of near-ties. A fixed total
      * order on policies is what makes the output reproducible.
      */
-    private static final Comparator<Policy> EVALUATION_ORDER =
-            Comparator.comparingInt(Policy::priority).thenComparing(Policy::id);
+    private static final Comparator<Policy> EVALUATION_ORDER = Policy.EVALUATION_ORDER;
 
     /**
      * Equal final scores are broken by product id. Without this the ordering

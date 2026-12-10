@@ -1,5 +1,8 @@
 package com.example.softwareproject.common;
 
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import com.example.softwareproject.scheduling.JobDefinitionRejectedException;
+import com.example.softwareproject.scheduling.JobNotFoundException;
 import com.example.softwareproject.customer.DuplicateEmailException;
 import com.example.softwareproject.customer.InvalidCredentialsException;
 import com.example.softwareproject.catalog.CatalogImportException;
@@ -63,6 +66,17 @@ public class ApiExceptionHandler {
         return error(HttpStatus.NOT_FOUND, "policy_not_found", exception.getMessage(), Map.of());
     }
 
+    @ExceptionHandler(JobNotFoundException.class)
+    ResponseEntity<ApiError> jobNotFound(JobNotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "job_not_found", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(JobDefinitionRejectedException.class)
+    ResponseEntity<ApiError> jobDefinitionRejected(JobDefinitionRejectedException exception) {
+        return error(HttpStatus.BAD_REQUEST, "job_definition_rejected",
+                exception.getMessage(), exception.details());
+    }
+
     /**
      * 409 for an edit made against a version that is no longer current.
      *
@@ -74,6 +88,13 @@ public class ApiExceptionHandler {
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ResponseEntity<ApiError> versionConflict(OptimisticLockingFailureException exception) {
         return error(HttpStatus.CONFLICT, "version_conflict", exception.getMessage(), Map.of());
+    }
+
+    /** A constraint on a request parameter, such as the explanation product list. */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    ResponseEntity<ApiError> invalidParameters(HandlerMethodValidationException exception) {
+        return error(HttpStatus.BAD_REQUEST, "validation_failed",
+                "The request contains invalid values", Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

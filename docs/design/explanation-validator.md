@@ -266,3 +266,91 @@ rather than discovered by an examiner.
 The honest framing: the validator is tuned to prefer false positives over false
 negatives. A spurious template is a minor cost; a fabricated purchase count
 shown to a customer is the failure this subsystem exists to prevent.
+
+---
+
+## 11. Amendment — 2026-12-10, against the system as built
+
+Appended rather than edited above. Every decision below is the author's.
+
+### 11.1 Scope: no recommendation persistence
+
+Nothing persists `recommendation` or `recommendation_item` rows, and section 6
+assumed a stored recommendation id. Persisting every request would put a
+database write on the 500 ms path for the sake of a key. Instead:
+
+- `GET /api/recommendations` starts generation for the products it returns and
+  reports `explanationStatus` (`READY` or `PENDING`) without waiting.
+- `GET /api/recommendations/explanations?products=…` returns whatever is ready
+  for that customer and that ordered list. The customer comes from the token,
+  never the request.
+- Results are held in an in-process Caffeine cache under the section 6.1 key.
+  The `explanation` table is not written. `explanation_attempt` is, because
+  the metrics in section 7 are a deliverable.
+
+`evidenceVersion` in the key is a hash of the evidence itself. A new purchase
+changes a count, which changes the hash, which is the cache miss section 9
+requires, with no version counter to keep in step.
+
+### 11.2 Rule 5, mechanically
+
+For a claim with count 0, any sentence that names the claim's value must also
+contain an acknowledgement phrase from a fixed list ("no previous purchases",
+"not purchased", "never purchased", …), matched case-insensitively. The
+numeral `0` may not appear in the text at all. This keeps section 2's
+principle: the validator compares strings and never interprets meaning. Unusual
+but honest phrasing is a false positive and falls back to the template, which
+section 10 already accepts.
+
+The template therefore states absence in words and carries no claim for a zero
+count, so it passes rule 5 by construction.
+
+### 11.3 Ollama
+
+Runs on the host as installed, not in Compose. The application reads
+`OLLAMA_URL` (default `http://localhost:11434`) and `OLLAMA_MODEL` (default
+`qwen2.5:3b`), with temperature 0 and a fixed seed (`OLLAMA_SEED`, default 42).
+
+The default was first set to `qwen2.5:7b`. The author changed it to
+`qwen2.5:3b` on 2026-12-10, so that this document and the planned measurement
+describe the same model: the 3b was already installed, and the 7b download
+was judged not worth the time. No larger model will be compared;
+`docs/measurements.md` section 5 records that as a limitation. If the model
+is unreachable, the attempt is recorded as `TIMEOUT` and a template is served
+at once, per section 8. Model weights are never in the repository.
+
+**Provisional, not measured.** Two values in this design have not been
+measured, and nothing here should be read as a finding about them. See
+`docs/measurements.md` section 4.
+
+- The read timeout of 120 s (`OLLAMA_READ_TIMEOUT_MS`) is a starting value.
+  It is settled by the generation-time distribution of the real prompts on
+  the machine that serves them, set near its tail.
+- The first-attempt validation rate, the retry rate and the template fallback
+  rate are unknown. They are settled by the measurement in
+  `docs/measurements.md` section 4: a fixed sample, with temperature 0 and
+  seed 42, the three rates reported together.
+
+The measurement was deferred on 2026-12-10, because no GPU was available.
+
+### 11.4 Evidence counts
+
+A count is the number of the customer's `PURCHASE` interactions whose product
+carries the value: transactions, not distinct products, as in section 2's
+example ("purchased items in Black 53 times"). Likes, wishlist entries and
+views are not purchases and do not count, so a new account sees zeros, and
+the zeros are stated.
+
+An attribute the product does not have is absent from the evidence, so rule 7
+rejects any claim about it.
+
+### 11.5 Results made while the model was unreachable
+
+Cached for one minute rather than 24 hours, by the author's decision. A
+template produced because Ollama could not be reached says nothing about what
+the model would have written. Kept for a day, it would outlive the outage: in
+a demonstration where Ollama starts late, the first customers would see
+templates until the next day. One minute rather than zero, so that an outage
+does not make every request wait again for a connection that will be refused.
+Templates produced after the model answered and failed validation keep the
+full 24 hours: those are the model's real result.

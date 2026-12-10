@@ -15,6 +15,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -317,7 +318,128 @@ class PolicyAdminApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    // ------------------------------------------------------- the enable toggle
+
+    /**
+     * A dedicated toggle exists because the policy list cannot drive the full
+     * update. PolicyResponse carries no definition -- deliberately, since the
+     * list is a list -- so a screen with an enable switch has nothing to put
+     * in a PUT body. Round-tripping the definition through the browser just to
+     * flip a boolean would also mean a bug in the view could rewrite a rule.
+     */
+    @Test
+    @DisplayName("An admin enables a policy without resending its definition")
+    void adminEnablesAPolicy() throws Exception {
+        String token = adminToken();
+        create(token, "summer-dresses");
+
+        mockMvc.perform(patch(POLICIES + "/summer-dresses/enabled")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(true, 0)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertEquals(true, jdbc.queryForObject(
+                "SELECT enabled FROM policy WHERE id = ?", Boolean.class, "summer-dresses"));
+    }
+
+    @Test
+    @DisplayName("An admin disables a policy")
+    void adminDisablesAPolicy() throws Exception {
+        String token = adminToken();
+        create(token, "summer-dresses");
+        toggle(token, "summer-dresses", true, 0);
+
+        mockMvc.perform(patch(POLICIES + "/summer-dresses/enabled")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(false, 1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+    }
+
+    @Test
+    @DisplayName("The toggle leaves the stored definition byte for byte identical")
+    void togglingDoesNotTouchTheDefinition() throws Exception {
+        // The reason this endpoint exists rather than a PUT from the browser.
+        String token = adminToken();
+        create(token, "summer-dresses");
+        String before = definitionOf("summer-dresses");
+
+        toggle(token, "summer-dresses", true, 0);
+
+        assertEquals(before, definitionOf("summer-dresses"));
+    }
+
+    @Test
+    @DisplayName("A toggle carrying a stale version is a conflict, and changes nothing")
+    void toggleWithStaleVersionIsRejected() throws Exception {
+        String token = adminToken();
+        create(token, "summer-dresses");
+        // Somebody else toggles first, taking the policy to version 1.
+        toggle(token, "summer-dresses", true, 0);
+
+        mockMvc.perform(patch(POLICIES + "/summer-dresses/enabled")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(false, 0)))
+                .andExpect(status().isConflict());
+
+        assertEquals(true, jdbc.queryForObject(
+                "SELECT enabled FROM policy WHERE id = ?", Boolean.class, "summer-dresses"),
+                "the first toggle must survive the rejected one");
+    }
+
+    @Test
+    @DisplayName("A customer cannot toggle a policy")
+    void customerToggleIsRefused() throws Exception {
+        String adminToken = adminToken();
+        create(adminToken, "summer-dresses");
+        String email = unique("customer");
+        register(email);
+
+        mockMvc.perform(patch(POLICIES + "/summer-dresses/enabled")
+                        .header("Authorization", "Bearer " + tokenFor(email))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(true, 0)))
+                .andExpect(status().isForbidden());
+
+        assertEquals(false, jdbc.queryForObject(
+                "SELECT enabled FROM policy WHERE id = ?", Boolean.class, "summer-dresses"));
+    }
+
+    @Test
+    @DisplayName("Toggling a policy that does not exist is not found")
+    void togglingAnUnknownPolicyIsNotFound() throws Exception {
+        mockMvc.perform(patch(POLICIES + "/no-such-policy/enabled")
+                        .header("Authorization", "Bearer " + adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(true, 0)))
+                .andExpect(status().isNotFound());
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private void toggle(String token, String id, boolean enabled, int version) throws Exception {
+        mockMvc.perform(patch(POLICIES + "/" + id + "/enabled")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enabledBody(enabled, version)))
+                .andExpect(status().isOk());
+    }
+
+    private static String enabledBody(boolean enabled, int version) {
+        return """
+                {"enabled":%s,"version":%d}
+                """.formatted(enabled, version);
+    }
+
+    private String definitionOf(String policyId) {
+        return jdbc.queryForObject(
+                "SELECT definition::text FROM policy WHERE id = ?", String.class, policyId);
+    }
 
     private void create(String token, String id) throws Exception {
         mockMvc.perform(post(POLICIES)

@@ -35,7 +35,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 
         List<String> expected = List.of(
                 "customer", "customer_profile", "explanation",
-                "explanation_attempt", "interaction", "policy",
+                "explanation_attempt", "interaction", "job_definition", "job_run", "policy",
                 "policy_application", "product", "recommendation",
                 "recommendation_item", "workflow_run",
                 "workflow_source_result");

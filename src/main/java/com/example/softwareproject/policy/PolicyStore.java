@@ -192,6 +192,41 @@ public class PolicyStore {
     }
 
     /**
+     * Turns one policy on or off and changes nothing else about it.
+     *
+     * The definition is neither re-read nor re-validated, so a policy stored
+     * broken can still be enabled. That is deliberate. Validation already has
+     * two owners -- the codec for structure, the validator for semantics --
+     * and a third check here would put "is this policy legal?" in three
+     * places, which is the duplication that split was designed to avoid.
+     * Nothing about enabling a broken policy is silent: it is listed with its
+     * violations and `usable` false, and loadEnabled skips it and reports it
+     * as skipped.
+     *
+     * @throws PolicyNotFoundException           if there is no such policy
+     * @throws OptimisticLockingFailureException if it changed since
+     *                                           {@code expectedVersion}
+     */
+    @Transactional
+    public StoredPolicy setEnabled(String policyId, boolean enabled, int expectedVersion) {
+        PolicyEntity entity = repository.findById(policyId)
+                .orElseThrow(() -> new PolicyNotFoundException(policyId));
+
+        if (entity.getVersion() != expectedVersion) {
+            throw new OptimisticLockingFailureException(
+                    "Policy " + policyId + " is at version " + entity.getVersion()
+                            + "; the toggle was made against version " + expectedVersion);
+        }
+
+        entity.setEnabled(enabled);
+        repository.saveAndFlush(entity);
+
+        // describe after the flush, so the version reported back is the one
+        // the administrator must send with their next edit.
+        return describe(entity, violationsOf(entity));
+    }
+
+    /**
      * Every stored policy, enabled or not, usable or not, ordered by id.
      *
      * A policy that cannot be used is listed with its violations rather than
