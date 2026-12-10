@@ -322,3 +322,14 @@ the zeros are stated.
 
 An attribute the product does not have is absent from the evidence, so rule 7
 rejects any claim about it.
+
+### 11.5 Results made while the model was unreachable
+
+Cached for one minute rather than 24 hours, by the author's decision. A
+template produced because Ollama could not be reached says nothing about what
+the model would have written. Kept for a day, it would outlive the outage: in
+a demonstration where Ollama starts late, the first customers would see
+templates until the next day. One minute rather than zero, so that an outage
+does not make every request wait again for a connection that will be refused.
+Templates produced after the model answered and failed validation keep the
+full 24 hours: those are the model's real result.

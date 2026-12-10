@@ -2,6 +2,7 @@ package com.example.softwareproject.explanation;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import com.github.benmanes.caffeine.cache.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,10 +39,18 @@ public final class ExplanationRequests {
     private final ExplanationWorkflow workflow;
     private final String modelName;
     private final Executor executor;
-    private final Cache<String, ExplanationResult> results = Caffeine.newBuilder()
-            .maximumSize(10_000)
-            .expireAfterWrite(Duration.ofHours(24))
-            .build();
+    /** How long explanations the model produced, or failed to, are kept. */
+    static final Duration LIFETIME = Duration.ofHours(24);
+
+    /**
+     * How long templates made because the model was unreachable are kept
+     * (explanation-validator.md section 11.5). Short, so that once Ollama is
+     * up the model is asked again; not zero, so that an outage does not turn
+     * every request into another wait for a connection that will be refused.
+     */
+    static final Duration UNAVAILABLE_LIFETIME = Duration.ofMinutes(1);
+
+    private final Cache<String, ExplanationResult> results;
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
     public ExplanationRequests(ExplanationWorkflow workflow, String modelName, Executor executor) {
@@ -53,6 +62,12 @@ public final class ExplanationRequests {
         this.workflow = workflow;
         this.modelName = modelName;
         this.executor = executor;
+        this.results = Caffeine.newBuilder()
+                .maximumSize(10_000)
+                .ticker(ticker)
+                .expireAfter(Expiry.<String, ExplanationResult>creating((key, result) ->
+                        result.modelUnavailable() ? UNAVAILABLE_LIFETIME : LIFETIME))
+                .build();
     }
 
     /** Starts generation if nothing is cached or in flight, and says which. */
