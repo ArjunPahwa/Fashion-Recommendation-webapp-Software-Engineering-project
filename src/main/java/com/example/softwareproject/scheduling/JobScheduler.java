@@ -261,12 +261,21 @@ public final class JobScheduler {
                       JobStatus status, String why, String failure) {
         Instant at = clock.instant();
         JobRun failed = running.failed(status, why, "attempt " + running.attempt() + ": " + failure);
-        if (!move(running, failed)) {
+        Optional<Instant> next = definition.retryPolicy().nextAttemptAt(running.attempt(), at);
+        JobRun after = next.map(failed::retried)
+                .orElseGet(() -> failed.finished(JobStatus.FAILED_TERMINAL, at, why));
+        JobStateMachine.require(running.status(), failed.status());
+        JobStateMachine.require(failed.status(), after.status());
+
+        // Defect 20: both moves in one transaction, so the run is never seen
+        // in FAILED or TIMED_OUT, where the index would not protect it. The
+        // listener hears both transitions, after the commit.
+        if (!store.updateTwice(failed, running.status(), after)) {
+            log.warn("Run {} left {} before it could move to {}", running.id(), running.status(), status);
             return;
         }
-        Optional<Instant> next = definition.retryPolicy().nextAttemptAt(running.attempt(), at);
-        move(failed, next.map(failed::retried)
-                .orElseGet(() -> failed.finished(JobStatus.FAILED_TERMINAL, at, why)));
+        listener.transitioned(failed, running.status(), failed.status());
+        listener.transitioned(after, failed.status(), after.status());
     }
 
     // ------------------------------------------------------------------ crash
