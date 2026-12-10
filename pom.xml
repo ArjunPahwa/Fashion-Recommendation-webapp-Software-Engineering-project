@@ -28,6 +28,9 @@
     </scm>
     <properties>
         <java.version>21</java.version>
+        <!-- The measurement harness is tagged and skipped by the normal build;
+             scripts/measure.sh sets this to a tag nothing carries to run it. -->
+        <measurement.excluded>measurement</measurement.excluded>
     </properties>
     <dependencies>
         <dependency>
@@ -133,6 +136,13 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${measurement.excluded}</excludedGroups>
+                </configuration>
             </plugin>
         </plugins>
     </build>
