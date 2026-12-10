@@ -5,8 +5,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import com.example.softwareproject.catalog.ProductResponse;
 import com.example.softwareproject.policy.Candidate;
-import com.example.softwareproject.policy.PolicyApplication;
-import com.example.softwareproject.policy.PostRankingEvaluation;
 
 import java.util.List;
 
@@ -30,7 +28,7 @@ public record RecommendationResponse(
         List<Candidate.Source> sourcesFailed,
         boolean degraded,
         String reason,
-        List<PolicyApplication> applications,
-        List<PostRankingEvaluation.CapOverride> overrides,
+        List<PolicyApplicationResponse> applications,
+        List<CapOverrideResponse> overrides,
         ExplanationRequests.Status explanationStatus) {
 }

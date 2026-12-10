@@ -123,6 +123,11 @@ invisible until something downstream changes:
   returns to its caller, were serialised straight to HTTP, so changing what an
   importer reports internally would silently have changed the API. Each
   endpoint now has a response record of its own.
+  An enum may appear in a response: its constants are the API's vocabulary,
+  and renaming one is a visible change. A record from another layer may not:
+  its fields are someone else's shape. Clarified after defect 23, where two
+  policy-engine records were still serialised directly; `ResponseTypesTest`
+  enforces it.
 - **Every request record carries its own validation annotations**, and every
   field that the application needs is `@NotNull` or `@NotBlank`. The request
   mapper ignores unknown keys, so a misspelled field name is otherwise a
