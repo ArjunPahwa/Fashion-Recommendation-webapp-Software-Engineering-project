@@ -81,6 +81,8 @@ Listed for the author to confirm or overturn.
   error.
 - **The 409 body is fixed text.** It reads "an import is already running",
   with error code `import_already_running`. It does not name the type.
+- **The cap is 20 ids.** The author asked for "the first N ids". 20 is a
+  display limit, not a measurement.
 - **Wording added to CLAUDE.md beyond the author's reasons.** The assistant
   added that an incremental update would have to keep an unnormalised sum,
   because the stored profile is normalised, and that the document described
@@ -109,11 +111,12 @@ reason it names:
 | 34 | `1222718` | `7bc1f6b` | Timers switched off still registered; the admin API test registered one |
 | 35 | `590266c` | `9c95fc9` | `DataAccessResourceFailureException` ended the run; the run record did not name the customer |
 | 36 | `c1fab22` | `9b6bdb2` | Both imports returned 200 while another session held their lock |
+| 38 | `bf244b6` | `51dd8c0` | The impossible run was reported as 12 failures; the message had no types and no cap |
 
 `SchedulerTimersTest` passed before the change, and was meant to: it covers
 behaviour that had to survive the change.
 
-Full suite: 439 tests, 0 failures, after the review fixes.
+Full suite at the end: 444 Java tests, 0 failures; frontend 20 of 20.
 
 ### Reviewer
 
@@ -125,13 +128,24 @@ the two `hashtext` keys are distinct (1523657023 and -815489206).
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 1 | major | The defect 35 change hides the cause when every customer fails. Product vectors are in memory only and are loaded by a catalogue import. After a restart with no import, each nightly reconciliation opens 2,000 transactions, fails each one, and writes about 75 KB of ids to `job_run.message`, without the cause ("No catalogue has been imported yet"). This repeats on all three attempts. `ProfileReconciliationJob`'s Javadoc still describes the old behaviour | **Open: the author's decision** |
-| 2 | minor, suspected | `catch (RuntimeException)` could swallow an exception caused by the scheduler's cancel-interrupt, so an abandoned attempt keeps going beside its retry. It needs a call that clears the interrupt flag; Hikari restores it | Open, unconfirmed: needs a test |
+| 1 | major | The defect 35 change hides the cause when every customer fails. Product vectors are in memory only and are loaded by a catalogue import. After a restart with no import, each nightly reconciliation opens 2,000 transactions, fails each one, and writes about 75 KB of ids to `job_run.message`, without the cause ("No catalogue has been imported yet"). This repeats on all three attempts. `ProfileReconciliationJob`'s Javadoc still describes the old behaviour | Fixed by the author's option A as defect 38 (`bf244b6` test, `51dd8c0` fix): a precondition check before the loop, exception types beside ids, the message capped at 20 ids and a total |
+| 2 | minor, suspected | `catch (RuntimeException)` could swallow an exception caused by the scheduler's cancel-interrupt, so an abandoned attempt keeps going beside its retry. It needs a call that clears the interrupt flag; Hikari restores it | Ruled out: `interruptStopsTheRun` (`86ced6a`) passes as the code stands, and fails with the loop's interrupt check removed |
 | 3 | minor | No test checks that the import lock lasts the whole transaction | Fixed, `1d74caf`: `ConcurrentImportTest.lockLastsTheTransaction` |
 | 4 | minor | The customer import's lock covers only its history phase | Documented in `ImportLock`, `1d74caf`. The reviewer traced the overlap and found it harmless |
 | 5 | minor | Two test cleanups left `job_definition` unlike the seed | Fixed, `1d74caf` |
 | — | style | Fully qualified logger; disabled timers not logged | Fixed, `1d74caf` |
-| — | style | No test drives an HTTP schedule update through to the timers. `SchedulerTimersTest` calls `JobAdministration.update` directly | Open |
+| — | style | No test drives an HTTP schedule update through to the timers. `SchedulerTimersTest` calls `JobAdministration.update` directly | Fixed, `7a4c223`: the test saves the schedule over HTTP. It fails with the update's `timers.register` call removed |
+
+**Underflow, checked at the author's request.** A history in which every term
+has decayed is guarded twice in `ProfileCalculator.compute`:
+- a weight that underflows to exactly 0 is skipped, so a history with nothing
+  left contributes nothing and gives no profile;
+- a sum that is tiny but not zero fails `!(norm > MINIMUM_NORM)`, which also
+  catches NaN, and gives no profile rather than a division by almost zero.
+
+`fullyDecayedHistoryGivesNoProfile` covers it. With a 90-day half-life the
+cut-off falls at about 40 half-lives: roughly 3,300 days for views and 3,600
+for purchases. No defect was logged.
 
 **On CLAUDE.md, for the author.** Decay is `0.5^((now - t)/h)` with one
 `now` shared by every term. Moving `now` multiplies every term by the same
@@ -143,10 +157,35 @@ absolute weights but not of relative ones. The nightly job therefore
 corrects history and catalogue changes, not decay, and section 11's "drift
 matters over days" needs the same look.
 
+The author accepted the point. Sections 3a and 11, `docs/measurements.md`
+section 3 and the scheduler design were rewritten in `c28a1ca`. V10's
+comment repeats the old reason ("profile drift matters over days") and is
+left as it is: it is merged, and a merged migration is never edited
+(defect 37).
+
+### Final review
+
+The reviewer ran a second time on `git diff main...HEAD`, focusing on the
+changes since `8790fa1`. It found no violation of sections 1, 2b, 3 or 5.
+
+**This is where the increment stops, by the author's decision.** The findings
+below are logged as defects and deliberately not fixed. That is a stopping
+decision, not an oversight.
+
+| # | Severity | Finding | Defect |
+|---|---|---|---|
+| 1 | minor | The interrupt test passes for any failure before the interrupt, not only for the right reason | 39 |
+| 2 | minor | The scheduler design's job table has a stale dependency and a FAISS row. Nothing links a catalogue reload to reconciliation, although CLAUDE.md now gives reloads as a reason the job exists | 40 |
+| 3 | minor | The capped message can hide the main cause if it is not among the first 20 failures | 41 |
+| 4 | low | With no catalogue loaded, reconciliation fails even with no customers, and every retry fails the same way | 42 |
+| 5 | low, process | This log said findings were open after they had been fixed | Corrected in this commit |
+| — | style | `heldBySomeoneElse` checks for any holder, not specifically another session; the disabled-timers log line has no test | Not logged |
+
 ## Still open
 
 - **The explanation measurement**, carried over from increment 5.
 - **OpenAPI documentation**, carried over from increment 5.
+- **Defects 39 to 42**, deliberately not fixed (above).
 - **Increment 6's retrospective and the assistant's nine decisions**, which
   are the author's.
 
