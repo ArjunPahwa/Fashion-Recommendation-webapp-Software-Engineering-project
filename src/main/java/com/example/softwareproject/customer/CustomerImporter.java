@@ -46,7 +46,6 @@ public class CustomerImporter {
     private static final String BPR_FILE = "bpr_candidates.csv";
 
     private final CustomerRepository customers;
-    private final CustomerProfileRepository profiles;
     private final ProductRepository products;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbc;
@@ -55,14 +54,13 @@ public class CustomerImporter {
     private final String demoEmail;
     private final String demoPassword;
 
-    CustomerImporter(CustomerRepository customers, CustomerProfileRepository profiles,
+    CustomerImporter(CustomerRepository customers,
                      ProductRepository products,
                      PasswordEncoder passwordEncoder, JdbcTemplate jdbc,
                      CustomerActivityService activity, PlatformTransactionManager transactions,
                      @Value("${app.demo.customer-email:}") String demoEmail,
                      @Value("${app.demo.customer-password:}") String demoPassword) {
         this.customers = customers;
-        this.profiles = profiles;
         this.products = products;
         this.passwordEncoder = passwordEncoder;
         this.jdbc = jdbc;
@@ -82,8 +80,11 @@ public class CustomerImporter {
      *
      * Not a lock per customer inside the first transaction: that would hold
      * every lock until the commit and block interactions for the whole run.
-     * The cost is that a failure in the second phase leaves some profiles as
-     * they were, which the next reconciliation corrects.
+     * One customer is blocked through the first phase all the same: the
+     * demonstration account, whose password is re-hashed and its row updated
+     * there, which conflicts with the customer lock an interaction takes.
+     * The cost of the two phases is that a failure in the second leaves the
+     * remaining profiles as they were, which the next reconciliation corrects.
      */
     public ImportSummary importFrom(Path directory) {
         Phase written = historyPhase.execute(status -> writeHistory(directory));

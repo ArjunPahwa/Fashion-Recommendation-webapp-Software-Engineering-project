@@ -242,8 +242,14 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
     void concurrentInteractionSurvivesTheImport() throws Exception {
         // The interaction below is made by the demonstration account, the only
         // imported customer who can sign in, and is held uncommitted while a
-        // re-import starts. Whatever order the two then finish in, the profile
-        // must be computed from a history that includes it.
+        // re-import starts. After both finish, the profile must be computed
+        // from a history that includes it.
+        //
+        // One order is exercised: the interaction first, the import waiting.
+        // The import waits in its history phase, on the demo row's UPDATE at
+        // the flush, before any history is replaced; its profile phase's lock
+        // is not what this test depends on. What fails without the fix is the
+        // importer writing the profile from the file's history alone.
         //
         // Today the import re-hashes the demo password, an UPDATE of the
         // customer row that makes the import wait here until the interaction
@@ -256,8 +262,10 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
 
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger browsingPid = new java.util.concurrent.atomic.AtomicInteger();
         Thread browsing = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
             activity.record(one, "p2", InteractionKind.LIKE);
+            browsingPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
             held.countDown();
             try {
                 release.await(60, TimeUnit.SECONDS);
@@ -268,15 +276,22 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
         browsing.start();
         assertTrue(held.await(10, TimeUnit.SECONDS));
 
-        CompletableFuture<CustomerImporter.ImportSummary> reimport =
-                CompletableFuture.supplyAsync(() -> customerImporter.importFrom(FIXTURES));
-        // Release only once the import is waiting on a lock the interaction
-        // holds, which is after it has replaced the history.
-        assertTrue(eventually(() -> jdbc.queryForObject(
-                        "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0),
-                "the import never waited for the interaction");
-        release.countDown();
-        browsing.join(10_000);
+        CompletableFuture<CustomerImporter.ImportSummary> reimport;
+        try {
+            reimport = CompletableFuture.supplyAsync(() -> customerImporter.importFrom(FIXTURES));
+            // Release only once the import's session is waiting on this one,
+            // observed through pg_blocking_pids rather than any ungranted lock
+            // on the server.
+            assertTrue(eventually(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid)))",
+                            Boolean.class, browsingPid.get()))),
+                    "the import never waited for the interaction");
+        } finally {
+            // Always, so a failed assertion above does not leave a transaction
+            // holding the customer's lock for the next test to wait behind.
+            release.countDown();
+            browsing.join(10_000);
+        }
         reimport.get(60, TimeUnit.SECONDS);
 
         int history = jdbc.queryForObject(

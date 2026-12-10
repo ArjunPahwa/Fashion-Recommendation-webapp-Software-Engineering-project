@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.support.CronTrigger;
 
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ScheduledFuture;
@@ -45,9 +46,19 @@ public class JobTimers {
         }
         String name = definition.name();
         ScheduledFuture<?> future = taskScheduler.schedule(
-                () -> fire(name), new CronTrigger(definition.cronExpression()));
+                () -> fire(name), trigger(definition.cronExpression()));
         registrations.put(name, new Registration(definition.cronExpression(), future));
         log.info("Job {} scheduled at '{}'", name, definition.cronExpression());
+    }
+
+    /**
+     * Every cron expression is read in UTC, the zone of the scheduler's own
+     * clock. Without a zone, CronTrigger reads it in the zone of the task
+     * scheduler's clock, which is the host's, so the same expression would
+     * fire at different instants on a laptop and in a container.
+     */
+    static CronTrigger trigger(String cron) {
+        return new CronTrigger(cron, ZoneOffset.UTC);
     }
 
     /** Job name to the cron expression currently registered for it. */

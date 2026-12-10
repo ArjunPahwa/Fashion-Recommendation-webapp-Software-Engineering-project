@@ -379,9 +379,11 @@ class JobSchedulerTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("A timed-out attempt that ignores interruption is not overlapped by its retry (defect 19)")
     void timedOutAttemptIsNotOverlapped() throws Exception {
-        // None of the real jobs responds to interruption: each is one
-        // transaction that runs to the end. This job does the same, busy-
-        // waiting until released, so cancelling it does not stop it.
+        // A job need not respond to interruption. Reconciliation and the
+        // importer's profile phase now stop between customers when
+        // interrupted, but nothing requires a job to, and the importer's
+        // history phase is one transaction that runs to the end. This job
+        // busy-waits until released, so cancelling it does not stop it.
         define("TEST_A", null, 3, 200);
         AtomicBoolean release = new AtomicBoolean(false);
         AtomicInteger running = new AtomicInteger();
@@ -440,8 +442,11 @@ class JobSchedulerTest extends AbstractIntegrationTest {
         // The failure path goes RUNNING -> FAILED -> PENDING. FAILED is not
         // covered by the one-active-run index, so a trigger that lands between
         // the two moves must not be able to slip a second run in. The listener
-        // fires as the run reaches FAILED, which is that moment, and triggers
-        // from another thread as a timer or an administrator would.
+        // triggers from another thread as a timer or an administrator would.
+        // Before the fix it fired as the run reached FAILED, between the two
+        // moves; since the fix it fires after both have committed, so the
+        // trigger now meets the PENDING retry. The test still fails on the old
+        // code, where the trigger slipped in and stranded the run in FAILED.
         define("TEST_A", null, 3);
         AtomicInteger calls = new AtomicInteger();
         List<JobRun> concurrent = Collections.synchronizedList(new ArrayList<>());

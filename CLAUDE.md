@@ -171,6 +171,17 @@ holds `profile_vector`, `last_updated` and `interaction_count`. On a new
 interaction: apply time decay to the stored vector, add the new product
 embedding weighted by interaction type, renormalize. A scheduled reconciliation
 job periodically recomputes a profile from scratch to correct accumulated drift.
+It runs nightly at 03:00 UTC (migration V10). Cron expressions are read in UTC,
+the zone of the scheduler's own clock, whatever the host's zone.
+
+**Which jobs are seeded enabled is decided by what a job does.** A job that
+replaces or destroys data is seeded disabled and waits for a person to enable
+it: `CATALOGUE_IMPORT` and `CUSTOMER_IMPORT`, which rewrite the catalogue and
+imported history. An idempotent maintenance job may be seeded enabled:
+`PROFILE_RECONCILIATION`, where running twice is the same as running once.
+Settled 2026-12-10. This supersedes the wording in V5's comment, that every job
+waits for an administrator; V5 itself is not edited, because changing an
+applied migration changes its checksum.
 
 There must be a test asserting that the incremental result agrees with a full
 recompute within a stated epsilon. If it does not, the decay or weighting
@@ -373,5 +384,7 @@ than discovering it mid-project.
 ## 11. Still open
 
 - [ ] Time-decay half-life and interaction-type weights for profile updates
-- [ ] Reconciliation job frequency
+- [x] Reconciliation job frequency: nightly at 03:00 UTC, settled 2026-12-10.
+  One run takes 1,097 ms at its measured maximum, and drift matters over days
+  (`docs/measurements.md` section 3)
 - [ ] Policy adjustment cap value

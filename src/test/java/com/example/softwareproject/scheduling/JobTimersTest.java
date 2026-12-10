@@ -5,8 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.support.SimpleTriggerContext;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -71,6 +74,22 @@ class JobTimersTest {
         timers.register(definition(null, true));
         assertEquals(Map.of(), timers.registered());
         assertEquals(0, queued());
+    }
+
+    @Test
+    @DisplayName("Cron expressions are read in UTC, whatever the host's time zone")
+    void cronIsReadInUtc() {
+        // The scheduler's clock is UTC. A CronTrigger built without a zone
+        // reads its expression in the zone of the task scheduler's clock,
+        // which is the host's: "0 0 3 * * *" meant 03:00 CET on a laptop and
+        // 03:00 UTC in a container. The host clock here is deliberately not
+        // UTC.
+        Instant noon = Instant.parse("2026-12-10T12:00:00Z");
+        Clock hostInIndia = Clock.fixed(noon, ZoneId.of("Asia/Kolkata"));
+
+        Instant next = JobTimers.trigger("0 0 3 * * *").nextExecution(new SimpleTriggerContext(hostInIndia));
+
+        assertEquals(Instant.parse("2026-12-11T03:00:00Z"), next);
     }
 
     private int queued() {

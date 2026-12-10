@@ -55,6 +55,11 @@ class JobAdminApiTest extends AbstractIntegrationTest {
         // JobSchedulerTest's own definitions, if it ran first in this JVM.
         jdbc.update("UPDATE job_definition SET depends_on = NULL WHERE name LIKE 'TEST_%'");
         jdbc.update("DELETE FROM job_definition WHERE name LIKE 'TEST_%'");
+        // Back to V5's seed, every job disabled and unscheduled, which is
+        // the state V10 starts from. seededDefinitions applies V10 itself:
+        // restoring V10's result here would let it test this reset rather
+        // than the migration, which is what it did until the reviewer found
+        // it.
         jdbc.update("""
                 UPDATE job_definition
                    SET enabled = false, cron_expression = NULL, last_succeeded_at = NULL,
@@ -75,16 +80,26 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("The three jobs are seeded disabled, with customer import depending on the catalogue,"
-            + " and time limits at ten times the measured maximum (docs/measurements.md section 3)")
+    @DisplayName("The import jobs are seeded disabled and reconciliation nightly at 03:00 UTC, with customer"
+            + " import depending on the catalogue, and time limits at ten times the measured maximum")
     void seededDefinitions() throws Exception {
+        applyV10();
         mockMvc.perform(get(JOBS).header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].dependsOn").value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].dependsOn").value("CATALOGUE_IMPORT"))
                 .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].dependsOn").value(org.hamcrest.Matchers.contains((Object) null)))
-                .andExpect(jsonPath("$[?(@.enabled == true)]").isEmpty())
+                // CLAUDE.md section 3a: jobs that replace or destroy data wait
+                // for a person; idempotent maintenance may be seeded enabled.
+                .andExpect(jsonPath("$[?(@.enabled == true)].name").value(
+                        org.hamcrest.Matchers.contains("PROFILE_RECONCILIATION")))
+                .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].cronExpression")
+                        .value("0 0 3 * * *"))
+                .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].cronExpression")
+                        .value(org.hamcrest.Matchers.contains((Object) null)))
+                .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].cronExpression")
+                        .value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].maxDurationMs").value(60_000))
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].maxDurationMs").value(60_000))
                 .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].maxDurationMs").value(60_000));
@@ -226,6 +241,25 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 "UPDATE job_definition SET max_attempts = 11 WHERE name = 'PROFILE_RECONCILIATION'"));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE job_definition SET backoff_seconds = 3601 WHERE name = 'PROFILE_RECONCILIATION'"));
+    }
+
+    @Test
+    @DisplayName("V10 leaves a reconciliation schedule an administrator has set alone")
+    void v10LeavesAnAdministratorsScheduleAlone() throws Exception {
+        jdbc.update("UPDATE job_definition SET cron_expression = '0 30 2 * * *' WHERE name = 'PROFILE_RECONCILIATION'");
+
+        applyV10();
+
+        assertEquals(Boolean.FALSE, jdbc.queryForObject(
+                "SELECT enabled FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'", Boolean.class));
+        assertEquals("0 30 2 * * *", jdbc.queryForObject(
+                "SELECT cron_expression FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'", String.class));
+    }
+
+    /** Runs the migration's own SQL against the state it was written for. */
+    private void applyV10() throws java.io.IOException {
+        jdbc.execute(java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/main/resources/db/migration/V10__nightly_reconciliation.sql")));
     }
 
     // ---------------------------------------------------------------- helpers

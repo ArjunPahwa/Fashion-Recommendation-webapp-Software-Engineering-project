@@ -189,6 +189,13 @@ author's rule: ten times the measured maximum, rounded up to a whole minute.
 The customer import's margin has shrunk from about 18 times its maximum to
 about 14 times. A first import into an empty database is still not measured.
 
+**Why reconciliation runs nightly.** The author settled on nightly at 03:00
+UTC (migration V10). One run takes 1,097 ms at its measured maximum, so
+running more often would cost little. It would also gain little: the drift
+that reconciliation corrects is time decay accumulating on profiles nobody
+interacts with, and that matters over days, not hours. An interaction
+already recomputes its own customer's profile at the moment it happens.
+
 **Not covered: a first import.** The harness imports the data before the
 first round, so all ten runs of each import job are re-imports into a database
 that already holds every row. A first import into an empty database, which

@@ -231,7 +231,11 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
             CompletableFuture<Void> interaction = CompletableFuture.runAsync(
                     () -> activity.record(id, "p1", InteractionKind.LIKE));
 
-            Thread.sleep(500);
+            // Observed, not timed: the interaction's session is waiting on
+            // the holder's lock. A sleep followed by "not done yet" would pass
+            // for any slow first query, lock or no lock.
+            assertTrue(eventually(() -> blocks(lock.pid())),
+                    "the interaction never waited for the customer's lock");
             assertFalse(interaction.isDone(),
                     "the interaction wrote while another writer held this customer's lock");
 
@@ -361,6 +365,7 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
 
     /** A second writer: holds the customer row's lock until released. */
     private HeldLock holdCustomerLock(UUID id) throws InterruptedException {
+        java.util.concurrent.atomic.AtomicInteger pid = new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Thread holder = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
@@ -369,6 +374,7 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
             // FOR UPDATE would block on its own. This lock conflicts only
             // with an explicit lock, which is what is being tested.
             jdbc.queryForList("SELECT id FROM customer WHERE id = ? FOR NO KEY UPDATE", id);
+            pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
             held.countDown();
             try {
                 release.await(60, TimeUnit.SECONDS);
@@ -378,10 +384,17 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
         }));
         holder.start();
         assertTrue(held.await(10, TimeUnit.SECONDS), "could not take the lock");
-        return new HeldLock(release, holder);
+        return new HeldLock(release, holder, pid.get());
     }
 
-    private record HeldLock(CountDownLatch latch, Thread holder) implements AutoCloseable {
+    /** Whether any other session is waiting on a lock the given session holds. */
+    private boolean blocks(int pid) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY (pg_blocking_pids(pid)))",
+                Boolean.class, pid));
+    }
+
+    private record HeldLock(CountDownLatch latch, Thread holder, int pid) implements AutoCloseable {
         void release() throws InterruptedException {
             latch.countDown();
             holder.join(10_000);

@@ -46,6 +46,7 @@ them, and no review had seen it.
 | 30 | Cache templates for a minute | `b7d4847`, then `15f5646` |
 | 32 | Fix by provenance, `interaction.source` set to `IMPORTED` or `LIVE`, not by special-casing the demo account. Taken before 31, because it destroys data | `fa025aa`, then `ddd774e` |
 | 31 | Mirror reconciliation: a history phase in one transaction, then each profile in its own transaction under `lockById`. A lock per customer inside the import transaction was rejected, because it blocks interactions for the whole run | `344dcb7`, then `b722017` |
+| Reconciliation schedule | Nightly at 03:00 UTC, enabled by default (V10). The rule is restated by what a job does: a job that replaces or destroys data is seeded disabled, and idempotent maintenance may be seeded enabled. Both imports stay disabled under that rule, for the right reason. Settles the reconciliation frequency in CLAUDE.md section 11 | see below |
 | Reconciliation limit | Derived from the new measurement by the author's rule: ten times the maximum, rounded up to a whole minute. Migration V9 | `a4df9ff`, then `8c5b4fe` |
 
 **Alternative recorded for defect 31.** The importer could write no profiles
@@ -61,12 +62,15 @@ and anyone may move without a test failing, is not a property.
 
 Listed for the author to confirm or overturn.
 
-- **V8's backfill.** Provenance was never recorded, so every existing row of an imported customer is taken as `IMPORTED`, and every other row as `LIVE`. No exact rule exists, because a live interaction can be a purchase. A live row the demo account made before V8 is therefore replaced at the next import, as it would have been before.
+- **V8's backfill.** *Confirmed by the author.* Every existing row of an imported customer is declared `IMPORTED`. Neither kind nor date can infer provenance: the fixture build rebases imported dates forward by 2,268 days, so they are as recent as live ones. The demo account's likes from before V8 are replaced at the next import.
 - **`interaction.source` has no default.** A writer that forgets to set it fails, rather than being taken as live. One test helper had to name its source because of this.
 - **The new reason values** are `EXPLANATIONS_BUSY` and `GENERATION_FAILED`.
 - **Templates made without asking the model** record 0 attempts.
 - **The seam in `ExplanationRequests`.** A package-private hook runs between the cache miss and the claim, so the defect 29 test can put the race exactly there. Production code carries a field that only a test sets.
 - **The first use of Mockito.** `RecommendationExplanationFailureTest` uses `@MockitoBean`, because no real failure can be caused on demand. Mockito was already on the classpath through the Spring Boot test starters, so no dependency was added.
+- **Cron is read in UTC.** The author asked which clock 03:00 is in. It had been the host's, through the task scheduler's clock, while the scheduler's own clock is UTC. The assistant pinned it to UTC, which does not depend on where the application is deployed. The other option was a configured zone. 03:00 UTC is 04:00 in Central European winter time.
+- **V5 is not edited.** The author asked for V5's comment to be amended. V5 has been applied to every existing database, and changing its text would change its checksum: Flyway would refuse to start until someone ran `flyway repair`. So the restated rule went into V10's comment, CLAUDE.md section 3a and the scheduler design, each saying that it supersedes V5's wording. V8's comment was edited, because no persistent database is known to have applied it.
+- **The test reset restores the seed.** `JobAdminApiTest`'s reset sets reconciliation back to enabled and nightly, matching what the migrations seed. Every Spring test context now registers a 03:00 UTC timer, so a suite running across 03:00 UTC could see a reconciliation start mid-test. That is unlikely, and not guarded against.
 - **Reconciliation's order.** It runs in customer id order, as the database sorts it, and stops between customers if interrupted.
 
 ## Constraints given
@@ -105,8 +109,56 @@ have passed without proving anything:
 
 ### Reviewer
 
-*Pending:* run on `git diff main...HEAD` once PR #5 is merged, so that the
-diff holds only this increment.
+**`reviewer` agent**, run on `git diff main...HEAD` on 2026-12-10, with an
+instruction to read the test code as carefully as the production code.
+
+**Deviation from CLAUDE.md section 9a: it ran after PR #6 was opened, not
+before, and in the event after PR #6 had been merged.** PR #6 was merged at
+16:04 CET on 2026-12-10, at `6c63374`. The review, its fixes, V10 and the
+amended V8 comment came after that, and reach `main` through a follow-up
+pull request. This is the third such deviation, and all three have the same
+cause: the last step of a sequence was skipped because the step before it
+looked like the end.
+
+- **This one.** The PR was opened when the author's list reached "open it", and the review step in section 9a was not checked first.
+- **Recorded earlier.** `increment-05.md` records PR #4 merged before its review's findings were written down.
+- **The author counts this as the third.** *Author: name the second, which this draft does not identify.*
+
+The review found no violation of the service boundary, the DTO rules or the
+security rules. No dependency was added. Most of what it found is in the
+test code.
+
+| # | Finding | Verified by | Outcome |
+|---|---|---|---|
+| 1 | `seededDefinitions` checked its own `@BeforeEach`, not migration V10. It passed with V10 deleted, because the implementation commit had edited the reset rather than letting the migration make the test pass | Reading; then breaking V10 two ways | **Fixed** (`aa038fc`). The reset restores V5's seed and the test applies V10's own SQL. A new test checks that V10 leaves an administrator's schedule alone. Both mutations of V10 now fail. Defect 33 |
+| 2 | V10 makes the suite time-dependent. Every Spring test context registers reconciliation at 03:00 UTC, so a run spanning that moment gets an extra active run | Reading; not reproduced | **Open: the author's decision.** Either don't register timers in tests, or clear the cron in test setup. Defect 34 |
+| 3 | Reconciliation's Javadoc said "a failure loses one customer rather than the run". In fact a failure stops the run, and a customer that always fails blocks every customer after it, every night | Reading | Javadoc **corrected**. Whether to skip and continue is **open: the author's decision**. Defect 35 |
+| 4 | The importer's Javadoc said its design does not block interactions for the whole run. The demo account is blocked through the history phase by the password re-hash | Reading | Javadoc **corrected** |
+| 5 | `concurrentInteractionSurvivesTheImport`: a wrong comment about where the import waits, a claim to cover "whatever order", a server-wide `pg_locks` check, and a lock left held for 60 s if an assertion failed | Reading | **Fixed**: comments narrowed, the wait observed through `pg_blocking_pids` for the browsing session, release in `finally` |
+| 6 | `interactionTakesTheCustomerLock` asserted "not done" after a 500 ms sleep, so a slow first query would pass it without any lock | Reading | **Fixed**: it observes the wait through `pg_blocking_pids`. Checked by removing the lock from `record()`: the test fails |
+| 7 | Stale comments in `JobSchedulerTest`: "no real job responds to interruption", and the listener "fires as the run reaches FAILED" | Reading | **Fixed** |
+| 8 | Test-first evidence is weaker than claimed for defect 32. The "failing test" commit `fa025aa` carries V8, the entity field, the enum and the importer's insert, and it was also red for an unrelated reason (the NOT NULL column broke `RecommendationApiTest`). `b7d4847` carries compile scaffolding | `git show --stat` | **Recorded, not rewritable**: the commits are pushed. For defect 32 the split was one `DELETE` predicate. The pair shows the order, but proves less than the other pairs |
+| 9 | Pre-existing: the HTTP import endpoint calls the importer directly, outside the scheduler's duplicate-run protection. Two overlapping imports with no demo account configured would both insert, duplicating every imported history. With a demo account configured, the demo row's UPDATE serialises them, which is accidental protection again | Reading; not reproduced | **Open: the author's decision.** Defect 36 |
+| 10 | V8's comment still said the import ran "now on a timer" | Reading | **Fixed** before any shared database applies V8 |
+| — | CLAUDE.md sections 3a and 10 describe incremental profile updates with an incremental-versus-recompute epsilon test. The code recomputes from the full history on every interaction, and its Javadoc says so | Reading | **Open: the author's decision.** This predates the increment. The document and the code disagree about what a profile update is |
+
+Smaller points, fixed: `CustomerImporter`'s unused profile repository, and
+the Ollama comment in both properties files, which had ended up heading
+unrelated settings. Smaller points, left as they are:
+
+- `ResponseTypesTest` scans only records named `*Response`;
+- the orchestrator's source executor is never shut down;
+- the test hook in `ExplanationRequests` is a mutable field on a production class.
+
+The reviewer confirmed several things as sound:
+
+- no lock cycle exists between the importer's two phases, interactions, wishlist removal and reconciliation;
+- `lockById` is `FOR NO KEY UPDATE` under Hibernate 7.4's PostgreSQL dialect;
+- the cache check after the claim closes defect 29;
+- the four explanation tests fail on the old code and leave nothing behind;
+- V8's backfill and `NOT NULL` are safe on a real database;
+- V9's and V10's guards are right;
+- the UTC cron test fails without the zone and leaves no global state.
 
 ## 5. Measurements
 
@@ -134,8 +186,13 @@ explanations.
 
 ## Still open
 
-- **Should `CUSTOMER_IMPORT` be schedulable?** The author asked for reasoning before any change; it is not yet decided.
-- **`PROFILE_RECONCILIATION` has no schedule.** CLAUDE.md section 3a calls it a scheduled job, but it is seeded disabled with no cron expression, and its frequency is still open in CLAUDE.md section 11.
+- **V8's checksum.** V8 reached `main` with PR #6, and its comment was amended afterwards (`85dae94`, `aa038fc`). A database that applied V8 from `main` before the follow-up merges needs `flyway repair`. CI and the tests use fresh databases and are unaffected.
+- **Reviewer findings for the author:**
+  - test timers firing at 03:00 UTC (defect 34);
+  - reconciliation stopping at a failing customer (defect 35);
+  - overlapping imports through the HTTP endpoint (defect 36);
+  - CLAUDE.md's incremental profile model against the code's full recompute.
+
 - **The explanation measurement**, carried over from increment 5.
 - **OpenAPI documentation**, carried over from increment 5.
 
