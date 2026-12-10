@@ -56,6 +56,12 @@ public class ApiExceptionHandler {
                 exception.getMessage(), Map.of());
     }
 
+    /** Defect 36: another import of the same type holds the import lock. */
+    @ExceptionHandler(ImportAlreadyRunningException.class)
+    ResponseEntity<ApiError> importAlreadyRunning(ImportAlreadyRunningException exception) {
+        return error(HttpStatus.CONFLICT, "import_already_running", "an import is already running", Map.of());
+    }
+
     @ExceptionHandler(DuplicatePolicyException.class)
     ResponseEntity<ApiError> duplicatePolicy(DuplicatePolicyException exception) {
         return error(HttpStatus.CONFLICT, "duplicate_policy", exception.getMessage(), Map.of());

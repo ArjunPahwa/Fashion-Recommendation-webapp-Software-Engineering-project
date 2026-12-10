@@ -1,6 +1,7 @@
 package com.example.softwareproject.customer;
 
 import com.example.softwareproject.catalog.ProductRepository;
+import com.example.softwareproject.common.ImportLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -112,6 +113,7 @@ public class CustomerImporter {
     }
 
     private Phase writeHistory(Path directory) {
+        ImportLock.acquireOrRefuse(jdbc, "CUSTOMER_IMPORT");
         if (products.count() == 0) {
             throw new IllegalStateException(
                     "The catalogue is empty. Import products before customers: every "

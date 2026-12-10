@@ -2,6 +2,8 @@ package com.example.softwareproject.catalog;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.example.softwareproject.common.ImportLock;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,15 +42,18 @@ public class CatalogImporter {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final ProductRepository repository;
+    private final JdbcTemplate jdbc;
 
     private volatile ProductVectors vectors;
 
-    CatalogImporter(ProductRepository repository) {
+    CatalogImporter(ProductRepository repository, JdbcTemplate jdbc) {
         this.repository = repository;
+        this.jdbc = jdbc;
     }
 
     @Transactional
     public ImportSummary importFrom(Path directory) {
+        ImportLock.acquireOrRefuse(jdbc, "CATALOGUE_IMPORT");
         Path productsFile = directory.resolve(PRODUCTS_FILE);
         Path vectorFile = directory.resolve(VECTORS_FILE);
 
