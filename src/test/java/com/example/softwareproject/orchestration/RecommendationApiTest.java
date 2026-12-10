@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -222,6 +223,101 @@ class RecommendationApiTest extends AbstractIntegrationTest {
                 ConditionGroup.all(new Condition(ConditionField.CONTEXT_REQUEST_TYPE,
                         Condition.Operator.EQ, "HOMEPAGE")),
                 new PolicyAction.CapPerCategory(limit));
+    }
+
+    // ----------------------------------------------------------- explanations
+
+    @Test
+    @DisplayName("A recommendation response does not wait for explanations")
+    void explanationsArePendingOnTheResponse() throws Exception {
+        // explanation-validator.md section 6: generation takes seconds and
+        // the budget is 500 ms, so a fresh request can only say PENDING.
+        mockMvc.perform(get("/api/recommendations?limit=3")
+                        .header("Authorization", "Bearer " + customerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.explanationStatus").value("PENDING"));
+    }
+
+    @Test
+    @DisplayName("With the model unreachable, explanations arrive as templates and say why")
+    void unreachableModelGivesTemplates() throws Exception {
+        // The test configuration points Ollama at a port nothing listens on.
+        String email = unique("customer");
+        String token = register(email);
+        UUID id = idOf(email);
+        purchase(id, TOP);
+        purchase(id, TOP);
+
+        String url = "/api/recommendations/explanations?products=" + TOP + "," + SECOND;
+        String body = awaitReady(token, url);
+
+        assertTrue(body.contains("\"source\":\"TEMPLATE\""), body);
+        assertTrue(body.contains("\"reason\":\"LLM_UNAVAILABLE\""), body);
+        assertTrue(body.contains("purchased 2 items in this colour"),
+                "evidence counts purchases, so two purchases of a Black product count twice: " + body);
+        assertTrue(body.indexOf(TOP) < body.indexOf(SECOND), "the order asked for is kept: " + body);
+
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(*) FROM explanation_attempt
+                 WHERE customer_id = ? AND outcome = 'TIMEOUT'
+                """, Integer.class, id), "the attempt metrics are written, timeouts included");
+    }
+
+    @Test
+    @DisplayName("Explanations are refused for an unknown product, none, or too many")
+    void explanationRequestsAreValidated() throws Exception {
+        String token = customerToken();
+
+        mockMvc.perform(get("/api/recommendations/explanations?products=nope")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/recommendations/explanations?products=")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+
+        String tooMany = String.join(",", java.util.Collections.nCopies(51, TOP));
+        mockMvc.perform(get("/api/recommendations/explanations?products=" + tooMany)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/recommendations/explanations?products=" + TOP))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private String awaitReady(String token, String url) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        String body;
+        do {
+            body = body(get(url).header("Authorization", "Bearer " + token));
+            if (body.contains("\"status\":\"READY\"")) {
+                return body;
+            }
+            Thread.sleep(50);
+        } while (System.currentTimeMillis() < deadline);
+        throw new AssertionError("explanations never became READY: " + body);
+    }
+
+    private String register(String email) throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s"}
+                                """.formatted(email, PASSWORD)))
+                .andExpect(status().isCreated());
+        return tokenFor(email);
+    }
+
+    private UUID idOf(String email) {
+        return jdbc.queryForObject("SELECT id FROM customer WHERE email = ?", UUID.class,
+                email.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private void purchase(UUID customer, String product) {
+        jdbc.update("""
+                INSERT INTO interaction (customer_id, product_id, kind, occurred_at)
+                VALUES (?, ?, 'PURCHASE', now())
+                """, customer, product);
     }
 
     // ---------------------------------------------------------------- fixture
