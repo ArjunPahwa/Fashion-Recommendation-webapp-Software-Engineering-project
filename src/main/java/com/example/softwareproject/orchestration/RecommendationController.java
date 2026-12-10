@@ -1,10 +1,13 @@
 package com.example.softwareproject.orchestration;
 
+import com.example.softwareproject.explanation.ExplanationRequests;
 import com.example.softwareproject.explanation.ExplanationService;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductResponse;
 import com.example.softwareproject.customer.CustomerRole;
 import com.example.softwareproject.security.AuthenticatedCustomer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +27,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/recommendations")
 public class RecommendationController {
+
+    private static final Logger log = LoggerFactory.getLogger(RecommendationController.class);
 
     /**
      * A caller cannot ask for more than this however large a limit it sends.
@@ -77,7 +82,22 @@ public class RecommendationController {
                         ? result.overrides().stream().map(CapOverrideResponse::from).toList() : null,
                 // Started here and never waited for: generation takes seconds
                 // and this response has a 500 ms budget (CLAUDE.md section 7).
-                result.products().isEmpty() ? null
-                        : explanations.start(customer.id(), result.products()));
+                result.products().isEmpty() ? null : startExplanations(customer, result));
+    }
+
+    /**
+     * Defect 27: explanations never block a recommendation, and that includes
+     * failing to start. The recommendations are already computed, so they are
+     * returned without a status; polling the explanations endpoint starts
+     * generation again.
+     */
+    private ExplanationRequests.Status startExplanations(AuthenticatedCustomer customer, Recommendations result) {
+        try {
+            return explanations.start(customer.id(), result.products());
+        } catch (RuntimeException e) {
+            log.warn("Explanations could not be started for customer {}; recommendations returned without them",
+                    customer.id(), e);
+            return null;
+        }
     }
 }

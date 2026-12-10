@@ -417,3 +417,20 @@ on trust, and there is one rendering path rather than two.
 
 `PROMPT_VERSION` becomes `v2`. It is part of the cache key, so no output
 written under the old contract is served after the change.
+
+## 13. Amendment — 2026-12-10, failures outside the model (defects 27 to 30)
+
+Each fix was the author's decision. Every case of the CLAUDE.md section 7
+rule now ends in templates or a recommendation without explanations, and none
+ends in an error or in a PENDING that never resolves.
+
+| Case | Before | Now | `reason` |
+|---|---|---|---|
+| Starting generation fails inside the recommendation request (defect 27) | The request returned a 500, although its recommendations were already computed | The recommendations are returned without `explanationStatus`, and a warning is logged. Polling the explanations endpoint starts generation again | none |
+| The worker's queue is full (defect 28) | The queue had no limit, so the backlog and the wait grew without bound | The queue holds `app.explanations.queue-capacity` tasks, 100 by default. When it is full, the request is answered at once with templates, cached for one minute as in section 11.5. **The 100 is PROVISIONAL:** it is a guess, not derived from a measurement | `EXPLANATIONS_BUSY` |
+| Generation throws an error of the application's own (defect 30) | Nothing was cached, so every poll retried, failed the same way and stayed PENDING | Templates, cached for one minute, and the error logged at ERROR | `GENERATION_FAILED` |
+| A result arrives between a cache miss and the claim (defect 29) | The same generation ran twice | The cache is checked again after claiming | not applicable |
+
+An unreachable model keeps the reason `LLM_UNAVAILABLE` (section 11.5).
+`ExplanationResult` carries a `Fallback` value in place of the
+`modelUnavailable` flag, and every fallback has the one-minute lifetime.

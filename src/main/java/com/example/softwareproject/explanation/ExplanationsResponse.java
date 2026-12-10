@@ -6,8 +6,9 @@ import java.util.List;
 
 /**
  * Explanations for a list of products. While PENDING there are none. When
- * the model could not be reached, reason is LLM_UNAVAILABLE, so the client
- * can say why it is showing templates (CLAUDE.md section 7).
+ * they are templates, reason says why, so the client can say so (CLAUDE.md
+ * section 7): LLM_UNAVAILABLE, EXPLANATIONS_BUSY (the queue was full) or
+ * GENERATION_FAILED.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ExplanationsResponse(
@@ -22,6 +23,17 @@ public record ExplanationsResponse(
     static ExplanationsResponse from(ExplanationResult result) {
         return new ExplanationsResponse(ExplanationRequests.Status.READY,
                 result.explanations().stream().map(ExplanationResponse::from).toList(),
-                result.modelUnavailable() ? "LLM_UNAVAILABLE" : null);
+                reason(result.fallback()));
+    }
+
+    private static String reason(ExplanationResult.Fallback fallback) {
+        if (fallback == null) {
+            return null;
+        }
+        return switch (fallback) {
+            case MODEL_UNAVAILABLE -> "LLM_UNAVAILABLE";
+            case BUSY -> "EXPLANATIONS_BUSY";
+            case GENERATION_FAILED -> "GENERATION_FAILED";
+        };
     }
 }

@@ -4,7 +4,9 @@ import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -34,16 +36,19 @@ public class CustomerActivityService {
     private final CatalogQueries catalogue;
     private final CatalogImporter catalog;
     private final ProfileCalculator calculator;
+    private final TransactionTemplate perCustomer;
 
     CustomerActivityService(CustomerRepository customers, InteractionRepository interactions,
                             CustomerProfileRepository profiles, CatalogQueries catalogue,
-                            CatalogImporter catalog) {
+                            CatalogImporter catalog,
+                            PlatformTransactionManager transactions) {
         this.customers = customers;
         this.interactions = interactions;
         this.profiles = profiles;
         this.catalogue = catalogue;
         this.catalog = catalog;
         this.calculator = new ProfileCalculator(ProfileWeights.defaults());
+        this.perCustomer = new TransactionTemplate(transactions);
     }
 
     @Transactional
@@ -51,6 +56,7 @@ public class CustomerActivityService {
         if (!catalogue.exists(productId)) {
             throw new ProductNotFoundException(productId);
         }
+        lock(customerId);
         interactions.save(new Interaction(customerId, productId, kind));
         recomputeProfile(customerId);
     }
@@ -69,6 +75,7 @@ public class CustomerActivityService {
 
     @Transactional
     public void removeFromWishlist(UUID customerId, String productId) {
+        lock(customerId);
         interactions.deleteByCustomerIdAndProductIdAndKind(
                 customerId, productId, InteractionKind.WISHLIST);
         recomputeProfile(customerId);
@@ -89,16 +96,58 @@ public class CustomerActivityService {
     /**
      * Recomputes every stored profile at the current time.
      *
+     * One transaction per customer, each taking that customer's lock before
+     * reading their history (defect 26, by the author's decision). The run
+     * used to be one transaction of about 18 s: an interaction committed
+     * mid-run was overwritten by a vector computed without it, a first
+     * profile created mid-run made one of two inserts fail and could roll the
+     * whole run back, and every interaction waited for the commit. Now the
+     * two writers queue per customer for milliseconds, and a failure loses
+     * one customer rather than the run.
+     *
+     * Stops early if interrupted, which is how the scheduler abandons an
+     * attempt past its time limit; the customers already done stay done.
+     *
      * @return how many customers were reconciled
      */
-    @Transactional
     public int reconcileProfiles() {
         // Every customer, not only those with a profile: a customer whose
         // history has become usable without a profile being written, or whose
         // profile no longer has history behind it, is drift as well.
-        List<UUID> ids = customers.findAll().stream().map(Customer::getId).toList();
-        ids.forEach(this::recomputeProfile);
-        return ids.size();
+        int reconciled = 0;
+        for (UUID id : customers.findAllIdsInOrder()) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            reconcile(id);
+            reconciled++;
+        }
+        return reconciled;
+    }
+
+    /**
+     * One customer's profile, recomputed from their whole stored history in a
+     * transaction of its own under their lock. The only way a profile is
+     * written outside an interaction: reconciliation and the importer both
+     * come here (defects 26 and 31), so there is one definition of a profile
+     * and one locking rule, not three.
+     *
+     * @return whether the customer has a profile afterwards
+     */
+    boolean reconcile(UUID customerId) {
+        return Boolean.TRUE.equals(perCustomer.execute(status -> {
+            lock(customerId);
+            return recomputeProfile(customerId);
+        }));
+    }
+
+    /**
+     * Every write to a customer's profile takes this first, in its own
+     * transaction, and holds it to the commit. The history is read after it,
+     * so no writer can compute from a history another is still changing.
+     */
+    private void lock(UUID customerId) {
+        customers.lockById(customerId);
     }
 
     /**
@@ -108,7 +157,7 @@ public class CustomerActivityService {
      * zeros, which is also what happens when the last wishlisted product is
      * removed.
      */
-    private void recomputeProfile(UUID customerId) {
+    private boolean recomputeProfile(UUID customerId) {
         // The delete above is queued in the persistence context; the profile
         // must be computed from what the database will actually hold, so the
         // pending changes are flushed before the history is read back. The
@@ -126,7 +175,7 @@ public class CustomerActivityService {
 
         if (vector.isEmpty()) {
             profiles.findById(customerId).ifPresent(profiles::delete);
-            return;
+            return false;
         }
         CustomerProfile profile = profiles.findById(customerId).orElse(null);
         if (profile == null) {
@@ -135,6 +184,7 @@ public class CustomerActivityService {
             profile.update(vector.get(), history.size());
             profiles.save(profile);
         }
+        return true;
     }
 
     private Customer require(UUID customerId) {

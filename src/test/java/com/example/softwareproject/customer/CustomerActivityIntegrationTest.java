@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -16,10 +18,15 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -213,6 +220,64 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
                 "stamped now, not left at its old time");
     }
 
+    // ------------------------------------------- concurrent writers (defect 26)
+
+    @Test
+    @DisplayName("An interaction waits for the customer's lock before writing the profile (defect 26)")
+    void interactionTakesTheCustomerLock() throws Exception {
+        UUID id = idOf(newCustomer());
+
+        try (HeldLock lock = holdCustomerLock(id)) {
+            CompletableFuture<Void> interaction = CompletableFuture.runAsync(
+                    () -> activity.record(id, "p1", InteractionKind.LIKE));
+
+            Thread.sleep(500);
+            assertFalse(interaction.isDone(),
+                    "the interaction wrote while another writer held this customer's lock");
+
+            lock.release();
+            interaction.get(10, TimeUnit.SECONDS);
+        }
+        assertTrue(profiles.findById(id).isPresent());
+    }
+
+    @Test
+    @DisplayName("Reconciliation locks each customer and commits them one at a time (defect 26)")
+    void reconciliationCommitsPerCustomerUnderTheLock() throws Exception {
+        String firstToken = newCustomer();
+        String secondToken = newCustomer();
+        like(firstToken, "p1");
+        like(secondToken, "p1");
+        List<UUID> ordered = jdbc.queryForList(
+                "SELECT id FROM customer WHERE id IN (?, ?) ORDER BY id", UUID.class,
+                idOf(firstToken), idOf(secondToken));
+        UUID earlier = ordered.get(0);
+        UUID later = ordered.get(1);
+        for (UUID id : ordered) {
+            jdbc.update("""
+                    UPDATE customer_profile
+                       SET vector = array_fill(0.036084391::real, ARRAY[768]),
+                           last_updated = now() - interval '200 days'
+                     WHERE customer_id = ?
+                    """, id);
+        }
+
+        try (HeldLock lock = holdCustomerLock(later)) {
+            CompletableFuture<Integer> reconciliation = CompletableFuture.supplyAsync(activity::reconcileProfiles);
+
+            assertTrue(eventually(() -> reconciledRecently(earlier)),
+                    "the earlier customer's corrected profile was not visible while reconciliation "
+                            + "was still running: the run is one transaction");
+            assertFalse(reconciliation.isDone(),
+                    "reconciliation finished while a writer held the later customer's lock");
+            assertFalse(reconciledRecently(later));
+
+            lock.release();
+            reconciliation.get(60, TimeUnit.SECONDS);
+        }
+        assertTrue(reconciledRecently(later));
+    }
+
     // --------------------------------------------------------------- wishlist
 
     @Test
@@ -290,6 +355,60 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    /** A second writer: holds the customer row's lock until released. */
+    private HeldLock holdCustomerLock(UUID id) throws InterruptedException {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            // NO KEY UPDATE, not UPDATE: inserting an interaction takes a key
+            // share lock on the customer through its foreign key, which
+            // FOR UPDATE would block on its own. This lock conflicts only
+            // with an explicit lock, which is what is being tested.
+            jdbc.queryForList("SELECT id FROM customer WHERE id = ? FOR NO KEY UPDATE", id);
+            held.countDown();
+            try {
+                release.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        holder.start();
+        assertTrue(held.await(10, TimeUnit.SECONDS), "could not take the lock");
+        return new HeldLock(release, holder);
+    }
+
+    private record HeldLock(CountDownLatch latch, Thread holder) implements AutoCloseable {
+        void release() throws InterruptedException {
+            latch.countDown();
+            holder.join(10_000);
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            release();
+        }
+    }
+
+    private boolean reconciledRecently(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT last_updated > now() - interval '1 minute' FROM customer_profile WHERE customer_id = ?",
+                Boolean.class, id));
+    }
+
+    private static boolean eventually(java.util.function.BooleanSupplier condition) throws InterruptedException {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return false;
+    }
 
     private void like(String token, String productId) throws Exception {
         record(token, productId, "LIKE");

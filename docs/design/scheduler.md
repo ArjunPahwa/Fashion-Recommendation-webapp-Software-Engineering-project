@@ -339,7 +339,7 @@ section 3). The other values remain provisional starting values:
 |---|---|
 | Heartbeat interval / stale threshold | 10 s / 60 s, as section 5 |
 | Tick interval | 5 s |
-| `max_duration_ms` | `CATALOGUE_IMPORT` 1 min, `CUSTOMER_IMPORT` 1 min, `PROFILE_RECONCILIATION` 4 min (measured; was 5, 10 and 10 min) |
+| `max_duration_ms` | `CATALOGUE_IMPORT` 1 min, `CUSTOMER_IMPORT` 1 min, `PROFILE_RECONCILIATION` 1 min (measured; was 5, 10 and 10 min, and reconciliation was 4 min until V9) |
 | Blocked-too-long warning | 24 h |
 | Cron schedules | None seeded; the administrator sets them |
 
