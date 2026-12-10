@@ -117,9 +117,9 @@ before.** This is the third such deviation, and all three have the same
 cause: the last step of a sequence was skipped because the step before it
 looked like the end.
 
-1. Increment 5: PR #4 was merged before the review's findings were recorded.
-2. Increment 5: the review was left until after the branch's work looked finished.
-3. Increment 6: the PR was opened when the author's list reached "open it", and the review step in section 9a was not checked first.
+- **This one.** The PR was opened when the author's list reached "open it", and the review step in section 9a was not checked first.
+- **Recorded earlier.** `increment-05.md` records PR #4 merged before its review's findings were written down.
+- **The author counts this as the third.** *Author: name the second, which this draft does not identify.*
 
 The review found no violation of the service boundary, the DTO rules or the
 security rules. No dependency was added. Most of what it found is in the
