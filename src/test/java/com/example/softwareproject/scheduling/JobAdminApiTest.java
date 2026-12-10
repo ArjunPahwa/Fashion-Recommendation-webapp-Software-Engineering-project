@@ -87,7 +87,7 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[?(@.enabled == true)]").isEmpty())
                 .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].maxDurationMs").value(60_000))
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].maxDurationMs").value(60_000))
-                .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].maxDurationMs").value(240_000));
+                .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].maxDurationMs").value(60_000));
     }
 
     @Test
