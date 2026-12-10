@@ -56,14 +56,50 @@ Two runs measure the policy engine's cost:
 
 The engine's cost is the difference between these two measured runs.
 
-**Results: pending a rerun on AC power.** The runs taken on 2026-12-10 are
-discarded. The second pair ran with the laptop on battery and in the
-`power-saver` profile, with the cores clocked at 400 to 800 MHz, and came out
-about four times slower than a run an hour earlier. Nothing recorded the power
-state of that earlier run, so it cannot be vouched for either, and it had
-another flaw: the model was reachable and generating while the HTTP figures
-were taken, which `ba7f9f9` fixed. `measure.sh` now refuses to run on
-battery or in `power-saver`, and records the power state with every result.
+**Results.** 2026-12-10, 14:28, commit `13316c6`, on AC power with the
+`performance` profile. The CPU governor reads `powersave`, which is how the
+`intel_pstate` driver names its only active governor. The power profile, not
+the governor's name, decides the clock. Each condition ran once, in its own
+JVM: 200 warm-up requests, then 1,000 measured.
+
+| Stage | 3 policies: p50 ms | p95 ms | p99 ms | No policies: p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Customer context and enabled policies | 1.842 | 2.794 | 3.796 | 1.722 | 2.672 | 3.430 |
+| Source selection | 0.013 | 0.028 | 0.045 | 0.012 | 0.027 | 0.044 |
+| Retrieval: `POPULARITY` | 0.354 | 0.796 | 1.021 | 0.362 | 0.764 | 1.045 |
+| Retrieval: `VISUAL` (brute-force scan) | 2.915 | 4.861 | 5.158 | 2.952 | 4.061 | 5.044 |
+| Retrieval: `BPR` | 0.175 | 0.382 | 0.503 | 0.165 | 0.354 | 0.519 |
+| Fusion | 0.050 | 0.074 | 0.101 | 0.049 | 0.072 | 0.089 |
+| Candidate building | 1.259 | 2.115 | 2.915 | 1.251 | 2.007 | 2.890 |
+| Candidate policy evaluation | 0.027 | 0.048 | 0.067 | 0.008 | 0.020 | 0.031 |
+| Post-ranking (cap) | 0.020 | 0.035 | 0.055 | 0.013 | 0.025 | 0.032 |
+| **Orchestrator total** | **6.729** | **10.291** | **12.463** | **6.604** | **9.714** | **12.090** |
+| **Whole HTTP request** | **9.769** | **15.116** | **22.286** | **8.482** | **12.406** | **13.805** |
+
+Stage percentiles do not add up to the total's percentile, because each one
+comes from its own distribution.
+
+**Against the target.** With policies enabled, the whole request's p95 is
+15.1 ms, about 3% of the 500 ms budget. The sources run one after another,
+not concurrently. At this catalogue size, running them concurrently would save
+under 1 ms.
+
+**The policy engine's cost.** The two policy stages, measured directly, take
+0.047 ms together at the median with three policies, against 0.021 ms with
+none: 0.026 ms of difference. Summing the two stages' p95 figures gives a
+difference of about 0.04 ms; summed percentiles are only indicative. The request-level differences are
+larger: 0.1 ms in the orchestrator and 1.3 ms over HTTP at p50. The policy
+stages cannot account for them, since they differ by hundredths of a
+millisecond. These figures come from one run per condition, so how much a
+repeat run varies is not measured, and those differences are read as noise
+rather than as the engine's cost. The finding is that the engine costs
+hundredths of a millisecond per request with three policies. A larger policy
+set was not measured.
+
+**`VISUAL` against increment 4.** The 2.29 ms in increment 4 was the
+scan alone. This figure, 2.92 ms at the median, also includes reading the
+profile vector and building the result list. The two measurements are
+consistent.
 
 ## 3. Scheduler job run times
 
@@ -73,11 +109,24 @@ battery or in `power-saver`, and records the power state with every result.
 - 10 rounds are run. Round 1 includes JVM warm-up and is kept, because a real run also starts cold.
 - These times exclude the scheduler's own overhead (claiming a run, heartbeats, state transitions), which is milliseconds.
 
-**Results: pending a rerun on AC power.** These are the same discarded runs
-as in section 2: the power state of the 2026-12-10 runs was not recorded.
+**Results.** 2026-12-10, 14:29, commit `13316c6`, on AC power with the
+`performance` profile.
+
+| Job | Items | min ms | p50 ms | max ms | Runs in order (ms) |
+|---|---:|---:|---:|---:|---|
+| `CATALOGUE_IMPORT` | 4,982 products | 206 | 230 | 365 | 365, 251, 230, 269, 221, 209, 303, 244, 214, 206 |
+| `CUSTOMER_IMPORT` | 2,000 customers | 3,047 | 3,121 | 3,381 | 3,381, 3,154, 3,156, 3,127, 3,114, 3,121, 3,322, 3,047, 3,079, 3,071 |
+| `PROFILE_RECONCILIATION` | 2,000 profiles | 15,772 | 16,945 | 18,574 | 17,559, 16,601, 16,945, 17,687, 16,566, 17,549, 18,574, 15,947, 15,772, 17,339 |
+
+The first run of each job is a cold start and comes out the slowest for both
+imports. Reconciliation's slowest run is the seventh, so its spread is not
+explained by warm-up.
 
 **What this means for `max_duration_ms`.** The seeded limits (5, 10 and 10
-minutes) stay provisional until the rerun. With 10 runs, the nearest-rank p95
+minutes) are about 820, 180 and 32 times the observed maximum. They would
+catch a hung job, but only after waiting minutes longer than any real run
+takes. They stay provisional until the author decides how to set them from
+these figures. With 10 runs, the nearest-rank p95
 and p99 are both the maximum, so ten runs show where the bulk of the run
 times lies, not how long the tail is. How to set a limit from them is the
 author's decision, recorded in the scheduler design, section 11.5.
