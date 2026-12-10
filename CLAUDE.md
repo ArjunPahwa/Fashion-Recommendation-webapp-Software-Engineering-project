@@ -175,23 +175,43 @@ a fixed order and normalised. Settled 2026-12-10, replacing the incremental
 update this section first specified. The code had always rebuilt; the document
 said otherwise until the increment 6 review found it.
 
-Why rebuild rather than update incrementally:
+Why rebuild rather than update incrementally, strongest reason first:
 
-- Time decay changes every existing term's weight as time passes. An
-  incremental update would have to re-decay the accumulated vector on every
-  write, and keep an unnormalised sum to do it, because the stored profile is
-  normalised.
-- Repeated updates would accumulate floating-point error across writes. That
-  is what the project's determinism guards exist to prevent, for example
-  summing interactions in a fixed order.
-- Rebuilding gives the same vector for the same history, whatever the order or
-  timing in which the interactions arrived.
-- The optimisation is unnecessary. Rebuilding all 2,000 profiles takes 1,097 ms
-  at its measured maximum (`docs/measurements.md` section 3), so one profile
-  costs well under a millisecond.
+1. **Correctness under changing history.** Since defect 32, a re-import
+   deletes and replaces a customer's `IMPORTED` rows. An incrementally
+   maintained vector cannot un-add a contribution, and has no way to notice
+   that it should. A rebuild reads the history as it now is.
+2. **Idempotence.** A retried or replayed write double-counts an incremental
+   update. A rebuild is a reduction over a fixed input, so running it twice is
+   running it once. The scheduler's retries depend on this.
+3. **Floating-point accumulation** across thousands of writes, which is what
+   the project's determinism guards exist to prevent (for example, summing
+   interactions in a fixed order). Secondary now.
 
-A scheduled reconciliation job rebuilds every profile at the current time. It
-runs nightly at 03:00 UTC (migration V10). Cron expressions are read in UTC,
+The optimisation is also unnecessary: rebuilding all 2,000 profiles takes
+1,097 ms at its measured maximum (`docs/measurements.md` section 3), so one
+profile costs well under a millisecond.
+
+Time decay is **not** a reason, and an earlier version of this section said
+it was. Decay is `0.5^((now - t) / h)` with one `now` shared by every term.
+Moving `now` multiplies every term by the same factor, and normalisation
+removes it. So a stored profile does not change with time alone. The
+exceptions are float rounding, the clamp on future-dated interactions, and
+the cut-off once every term has decayed below `MINIMUM_NORM`, at roughly 40
+half-lives (about nine years at 90 days). Found by the increment 7 review.
+
+A scheduled reconciliation job rebuilds every profile. It runs nightly at
+03:00 UTC (migration V10). It corrects divergence that arises outside the live
+path, not drift over time:
+
+- re-imports, which replace history behind a profile;
+- catalogue vector reloads, which change the embeddings a profile was built
+  from;
+- bugs.
+
+The live path cannot miss: the interaction insert and the profile write share
+one transaction. Nightly is a cheap safety net over events that are
+infrequent and triggered by an administrator. Cron expressions are read in UTC,
 the zone of the scheduler's own clock, whatever the host's zone.
 
 **Which jobs are seeded enabled is decided by what a job does.** A job that
@@ -412,6 +432,8 @@ than discovering it mid-project.
 
 - [ ] Time-decay half-life and interaction-type weights for profile updates
 - [x] Reconciliation job frequency: nightly at 03:00 UTC, settled 2026-12-10.
-  One run takes 1,097 ms at its measured maximum, and drift matters over days
-  (`docs/measurements.md` section 3)
+  One run takes 1,097 ms at its measured maximum (`docs/measurements.md`
+  section 3). It corrects divergence from outside the live path, such as
+  re-imports, catalogue reloads and bugs, which are infrequent and triggered
+  by an administrator. Profiles do not go stale with time (section 3a)
 - [ ] Policy adjustment cap value

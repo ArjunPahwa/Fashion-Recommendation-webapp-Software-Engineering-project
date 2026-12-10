@@ -191,10 +191,17 @@ about 14 times. A first import into an empty database is still not measured.
 
 **Why reconciliation runs nightly.** The author settled on nightly at 03:00
 UTC (migration V10). One run takes 1,097 ms at its measured maximum, so
-running more often would cost little. It would also gain little: the drift
-that reconciliation corrects is time decay accumulating on profiles nobody
-interacts with, and that matters over days, not hours. An interaction
-already recomputes its own customer's profile at the moment it happens.
+running more often would cost little. It would also gain little.
+Reconciliation corrects divergence from outside the live path: re-imports,
+catalogue vector reloads and bugs. Those are infrequent and triggered by an
+administrator. It does not correct time decay. With one `now` shared by every
+term, decay scales the whole sum by a single factor, which normalisation
+removes, so profiles do not go stale with time (CLAUDE.md section 3a). The
+live path cannot miss: an interaction and its profile write share one
+transaction.
+
+*Corrected in increment 7.* This paragraph first gave decay drift as the
+reason, which was wrong.
 
 **Not covered: a first import.** The harness imports the data before the
 first round, so all ten runs of each import job are re-imports into a database

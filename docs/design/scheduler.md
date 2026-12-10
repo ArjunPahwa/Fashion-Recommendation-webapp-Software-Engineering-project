@@ -17,7 +17,7 @@ one — single instance, one database, no coordination protocol.
 | `EMBEDDING_GENERATION` | Produce ViT-B/16 embeddings for products that have none | — |
 | `INDEX_REBUILD` | Rebuild the FAISS index from the embedding set | `EMBEDDING_GENERATION` |
 | `BPR_RETRAIN` | Retrain BPR factors from current interactions | — |
-| `PROFILE_RECONCILIATION` | Recompute customer profiles from scratch, correcting decay drift | `EMBEDDING_GENERATION` |
+| `PROFILE_RECONCILIATION` | Recompute customer profiles from scratch, correcting divergence from outside the live path (re-imports, catalogue reloads, bugs; not decay, CLAUDE.md section 3a) | `EMBEDDING_GENERATION` |
 | `POPULARITY_REFRESH` | Recompute global and per-group popularity counts | — |
 
 Adding a job is a code change plus a row in `job_definition`. The schedule,
