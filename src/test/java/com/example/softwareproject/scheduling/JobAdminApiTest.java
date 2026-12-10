@@ -75,8 +75,8 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("The three jobs are seeded disabled, with customer import depending on the catalogue,"
-            + " and time limits at ten times the measured maximum (docs/measurements.md section 3)")
+    @DisplayName("The import jobs are seeded disabled and reconciliation nightly at 03:00 UTC, with customer"
+            + " import depending on the catalogue, and time limits at ten times the measured maximum")
     void seededDefinitions() throws Exception {
         mockMvc.perform(get(JOBS).header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk())
@@ -84,7 +84,16 @@ class JobAdminApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].dependsOn").value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].dependsOn").value("CATALOGUE_IMPORT"))
                 .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].dependsOn").value(org.hamcrest.Matchers.contains((Object) null)))
-                .andExpect(jsonPath("$[?(@.enabled == true)]").isEmpty())
+                // CLAUDE.md section 3a: jobs that replace or destroy data wait
+                // for a person; idempotent maintenance may be seeded enabled.
+                .andExpect(jsonPath("$[?(@.enabled == true)].name").value(
+                        org.hamcrest.Matchers.contains("PROFILE_RECONCILIATION")))
+                .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].cronExpression")
+                        .value("0 0 3 * * *"))
+                .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].cronExpression")
+                        .value(org.hamcrest.Matchers.contains((Object) null)))
+                .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].cronExpression")
+                        .value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.name == 'CATALOGUE_IMPORT')].maxDurationMs").value(60_000))
                 .andExpect(jsonPath("$[?(@.name == 'CUSTOMER_IMPORT')].maxDurationMs").value(60_000))
                 .andExpect(jsonPath("$[?(@.name == 'PROFILE_RECONCILIATION')].maxDurationMs").value(60_000));

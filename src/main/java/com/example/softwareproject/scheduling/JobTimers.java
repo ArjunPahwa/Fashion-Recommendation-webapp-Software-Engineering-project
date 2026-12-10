@@ -45,9 +45,14 @@ public class JobTimers {
         }
         String name = definition.name();
         ScheduledFuture<?> future = taskScheduler.schedule(
-                () -> fire(name), new CronTrigger(definition.cronExpression()));
+                () -> fire(name), trigger(definition.cronExpression()));
         registrations.put(name, new Registration(definition.cronExpression(), future));
         log.info("Job {} scheduled at '{}'", name, definition.cronExpression());
+    }
+
+    /** The trigger for a cron expression. Not yet pinned to a zone. */
+    static CronTrigger trigger(String cron) {
+        return new CronTrigger(cron);
     }
 
     /** Job name to the cron expression currently registered for it. */
