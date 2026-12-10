@@ -73,6 +73,20 @@ public class CustomerContextQueries {
                 idsOf(customerId, "WISHLIST"));
     }
 
+    /**
+     * The product of each of a customer's purchases, one entry per purchase:
+     * a product bought twice appears twice. Explanation evidence counts
+     * purchases, not distinct products (explanation-validator.md 11.4).
+     */
+    @Transactional(readOnly = true)
+    public List<String> purchaseHistory(UUID customerId) {
+        return jdbc.queryForList("""
+                SELECT product_id FROM interaction
+                WHERE customer_id = ? AND kind = 'PURCHASE'
+                ORDER BY occurred_at, id
+                """, String.class, customerId);
+    }
+
     private Set<String> idsOf(UUID customerId, String kind) {
         List<String> ids = jdbc.queryForList(
                 "SELECT DISTINCT product_id FROM interaction WHERE customer_id = ? AND kind = ?",

@@ -1,31 +1,94 @@
 package com.example.softwareproject.explanation;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
-/** Asynchronous generation behind the section 6.1 cache key. */
+/**
+ * Asynchronous generation behind the section 6.1 cache key, with section
+ * 11.1's evidence hash standing in for evidenceVersion.
+ *
+ * A request never waits for the model. It reports READY if the result is
+ * cached, and otherwise starts generation once -- a second request for the
+ * same key while the first is in flight does not start another -- and reports
+ * PENDING.
+ */
 public final class ExplanationRequests {
+
+    private static final Logger log = LoggerFactory.getLogger(ExplanationRequests.class);
 
     public enum Status {
         READY, PENDING
     }
 
+    private final ExplanationWorkflow workflow;
+    private final String modelName;
+    private final Executor executor;
+    private final Cache<String, ExplanationResult> results = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(Duration.ofHours(24))
+            .build();
+    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+
     public ExplanationRequests(ExplanationWorkflow workflow, String modelName, Executor executor) {
+        this.workflow = workflow;
+        this.modelName = modelName;
+        this.executor = executor;
     }
 
     /** Starts generation if nothing is cached or in flight, and says which. */
     public Status request(UUID customerId, List<Evidence> evidence) {
-        throw new UnsupportedOperationException("not implemented");
+        String key = key(customerId, evidence, PromptBuilder.PROMPT_VERSION, modelName);
+        if (results.getIfPresent(key) != null) {
+            return Status.READY;
+        }
+        if (inFlight.add(key)) {
+            executor.execute(() -> {
+                try {
+                    results.put(key, workflow.explain(customerId, evidence));
+                } catch (RuntimeException e) {
+                    // Nothing is cached, so the next request tries again.
+                    log.error("Explanation generation failed for customer {}", customerId, e);
+                } finally {
+                    inFlight.remove(key);
+                }
+            });
+        }
+        return Status.PENDING;
     }
 
     /** The result, if generation has finished. */
     public Optional<ExplanationResult> ready(UUID customerId, List<Evidence> evidence) {
-        throw new UnsupportedOperationException("not implemented");
+        return Optional.ofNullable(results.getIfPresent(
+                key(customerId, evidence, PromptBuilder.PROMPT_VERSION, modelName)));
     }
 
     public static String key(UUID customerId, List<Evidence> evidence, String promptVersion, String modelName) {
-        throw new UnsupportedOperationException("not implemented");
+        StringBuilder material = new StringBuilder();
+        material.append(customerId).append('\n');
+        for (Evidence item : evidence) {
+            material.append(PromptBuilder.canonical(item)).append('\n');
+        }
+        material.append(promptVersion).append('\n').append(modelName);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(material.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required of every JVM", e);
+        }
     }
 }

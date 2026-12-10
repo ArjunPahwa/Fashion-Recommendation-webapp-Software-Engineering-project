@@ -1,5 +1,6 @@
 package com.example.softwareproject.orchestration;
 
+import com.example.softwareproject.explanation.ExplanationRequests;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import com.example.softwareproject.catalog.ProductResponse;
@@ -29,5 +30,6 @@ public record RecommendationResponse(
         boolean degraded,
         String reason,
         List<PolicyApplication> applications,
-        List<PostRankingEvaluation.CapOverride> overrides) {
+        List<PostRankingEvaluation.CapOverride> overrides,
+        ExplanationRequests.Status explanationStatus) {
 }

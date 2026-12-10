@@ -1,5 +1,6 @@
 package com.example.softwareproject.common;
 
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import com.example.softwareproject.scheduling.JobDefinitionRejectedException;
 import com.example.softwareproject.scheduling.JobNotFoundException;
 import com.example.softwareproject.customer.DuplicateEmailException;
@@ -87,6 +88,13 @@ public class ApiExceptionHandler {
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ResponseEntity<ApiError> versionConflict(OptimisticLockingFailureException exception) {
         return error(HttpStatus.CONFLICT, "version_conflict", exception.getMessage(), Map.of());
+    }
+
+    /** A constraint on a request parameter, such as the explanation product list. */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    ResponseEntity<ApiError> invalidParameters(HandlerMethodValidationException exception) {
+        return error(HttpStatus.BAD_REQUEST, "validation_failed",
+                "The request contains invalid values", Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

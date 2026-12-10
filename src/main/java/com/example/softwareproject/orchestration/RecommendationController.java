@@ -1,5 +1,6 @@
 package com.example.softwareproject.orchestration;
 
+import com.example.softwareproject.explanation.ExplanationService;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductResponse;
 import com.example.softwareproject.customer.CustomerRole;
@@ -35,10 +36,13 @@ public class RecommendationController {
 
     private final RecommendationOrchestrator orchestrator;
     private final CatalogQueries catalogue;
+    private final ExplanationService explanations;
 
-    RecommendationController(RecommendationOrchestrator orchestrator, CatalogQueries catalogue) {
+    RecommendationController(RecommendationOrchestrator orchestrator, CatalogQueries catalogue,
+                             ExplanationService explanations) {
         this.orchestrator = orchestrator;
         this.catalogue = catalogue;
+        this.explanations = explanations;
     }
 
     @GetMapping
@@ -67,6 +71,10 @@ public class RecommendationController {
                 customer.role() == CustomerRole.ADMIN ? result.applications() : null,
                 // Same rule: a cap that did nothing must be visible to whoever
                 // can change it, and to nobody else.
-                customer.role() == CustomerRole.ADMIN ? result.overrides() : null);
+                customer.role() == CustomerRole.ADMIN ? result.overrides() : null,
+                // Started here and never waited for: generation takes seconds
+                // and this response has a 500 ms budget (CLAUDE.md section 7).
+                result.products().isEmpty() ? null
+                        : explanations.start(customer.id(), result.products()));
     }
 }
