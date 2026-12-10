@@ -87,6 +87,16 @@ public class CustomerActivityService {
     }
 
     /**
+     * Recomputes every stored profile at the current time.
+     *
+     * @return how many customers were reconciled
+     */
+    @Transactional
+    public int reconcileProfiles() {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    /**
      * Rebuilds the profile from everything the customer has done.
      *
      * A customer with nothing usable left gets no row rather than a vector of

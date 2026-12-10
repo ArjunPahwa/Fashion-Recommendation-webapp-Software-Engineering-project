@@ -57,6 +57,9 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
     private CustomerProfileRepository profiles;
 
     @Autowired
+    private CustomerActivityService activity;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -180,6 +183,34 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"productId\":\"p1\",\"kind\":\"ADMIRED\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // --------------------------------------------------------- reconciliation
+
+    @Test
+    @DisplayName("Reconciliation recomputes a stored profile from the customer's history")
+    void reconciliationRecomputesStoredProfiles() throws Exception {
+        // The profile decays against the time it was computed, so a customer
+        // who does nothing holds a vector that only a recompute corrects.
+        // Simulated by overwriting the stored vector with something the
+        // history does not support, and ageing it.
+        String token = newCustomer();
+        like(token, "p1");
+        UUID id = idOf(token);
+        jdbc.update("""
+                UPDATE customer_profile
+                   SET vector = array_fill(0.036084391::real, ARRAY[768]),
+                       last_updated = now() - interval '200 days'
+                 WHERE customer_id = ?
+                """, id);
+
+        int reconciled = activity.reconcileProfiles();
+
+        assertTrue(reconciled >= 1, "at least this customer: " + reconciled);
+        CustomerProfile profile = profiles.findById(id).orElseThrow();
+        assertTrue(profile.getVector()[0] > 0.99f, "back on p1's vector");
+        assertTrue(profile.getLastUpdated().isAfter(java.time.Instant.now().minusSeconds(60)),
+                "stamped now, not left at its old time");
     }
 
     // --------------------------------------------------------------- wishlist
