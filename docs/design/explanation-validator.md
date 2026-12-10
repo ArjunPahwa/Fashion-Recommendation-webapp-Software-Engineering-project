@@ -266,3 +266,59 @@ rather than discovered by an examiner.
 The honest framing: the validator is tuned to prefer false positives over false
 negatives. A spurious template is a minor cost; a fabricated purchase count
 shown to a customer is the failure this subsystem exists to prevent.
+
+---
+
+## 11. Amendment — 2026-12-10, against the system as built
+
+Appended rather than edited above. Every decision below is the author's.
+
+### 11.1 Scope: no recommendation persistence
+
+Nothing persists `recommendation` or `recommendation_item` rows, and section 6
+assumed a stored recommendation id. Persisting every request would put a
+database write on the 500 ms path for the sake of a key. Instead:
+
+- `GET /api/recommendations` starts generation for the products it returns and
+  reports `explanationStatus` (`READY` or `PENDING`) without waiting.
+- `GET /api/recommendations/explanations?products=…` returns whatever is ready
+  for that customer and that ordered list. The customer comes from the token,
+  never the request.
+- Results are held in an in-process Caffeine cache under the section 6.1 key.
+  The `explanation` table is not written. `explanation_attempt` is, because
+  the metrics in section 7 are a deliverable.
+
+`evidenceVersion` in the key is a hash of the evidence itself. A new purchase
+changes a count, which changes the hash, which is the cache miss section 9
+requires, with no version counter to keep in step.
+
+### 11.2 Rule 5, mechanically
+
+For a claim with count 0, any sentence that names the claim's value must also
+contain an acknowledgement phrase from a fixed list ("no previous purchases",
+"not purchased", "never purchased", …), matched case-insensitively. The
+numeral `0` may not appear in the text at all. This keeps section 2's
+principle: the validator compares strings and never interprets meaning. Unusual
+but honest phrasing is a false positive and falls back to the template, which
+section 10 already accepts.
+
+The template therefore states absence in words and carries no claim for a zero
+count, so it passes rule 5 by construction.
+
+### 11.3 Ollama
+
+Runs on the host as installed, not in Compose. The application reads
+`OLLAMA_URL` (default `http://localhost:11434`) and `OLLAMA_MODEL` (default
+`qwen2.5:7b`, the proposal's small Qwen model). Unreachable means `TIMEOUT` and
+an immediate template, per section 8. Model weights are never in the repository.
+
+### 11.4 Evidence counts
+
+A count is the number of the customer's `PURCHASE` interactions whose product
+carries the value: transactions, not distinct products, as in section 2's
+example ("purchased items in Black 53 times"). Likes, wishlist entries and
+views are not purchases and do not count, so a new account sees zeros, and
+the zeros are stated.
+
+An attribute the product does not have is absent from the evidence, so rule 7
+rejects any claim about it.
