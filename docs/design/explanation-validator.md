@@ -309,7 +309,14 @@ count, so it passes rule 5 by construction.
 
 Runs on the host as installed, not in Compose. The application reads
 `OLLAMA_URL` (default `http://localhost:11434`) and `OLLAMA_MODEL` (default
-`qwen2.5:7b`, the proposal's small Qwen model). Unreachable means `TIMEOUT` and
+`qwen2.5:3b`), with temperature 0 and a fixed seed (`OLLAMA_SEED`, default 42).
+
+The default was first set to `qwen2.5:7b` and changed to `qwen2.5:3b` on
+2026-12-10, by the author's decision, so that this document and the
+measurement in `docs/measurements.md` describe the same model: the 3b was
+already installed and the 7b download was judged not worth the time. No
+larger model was measured; `docs/measurements.md` states that as a
+limitation. Unreachable means `TIMEOUT` and
 an immediate template, per section 8. Model weights are never in the repository.
 
 ### 11.4 Evidence counts
