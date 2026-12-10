@@ -113,7 +113,10 @@ have passed without proving anything:
 instruction to read the test code as carefully as the production code.
 
 **Deviation from CLAUDE.md section 9a: it ran after PR #6 was opened, not
-before.** This is the third such deviation, and all three have the same
+before, and in the event after PR #6 had been merged.** PR #6 was merged at
+16:04 CET on 2026-12-10, at `6c63374`. The review, its fixes, V10 and the
+amended V8 comment came after that, and reach `main` through a follow-up
+pull request. This is the third such deviation, and all three have the same
 cause: the last step of a sequence was skipped because the step before it
 looked like the end.
 
@@ -183,6 +186,7 @@ explanations.
 
 ## Still open
 
+- **V8's checksum.** V8 reached `main` with PR #6, and its comment was amended afterwards (`85dae94`, `aa038fc`). A database that applied V8 from `main` before the follow-up merges needs `flyway repair`. CI and the tests use fresh databases and are unaffected.
 - **Reviewer findings for the author:**
   - test timers firing at 03:00 UTC (defect 34);
   - reconciliation stopping at a failing customer (defect 35);
