@@ -23,9 +23,13 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * Defect 35: a customer whose profile cannot be reconciled does not stop the
@@ -45,14 +49,15 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
     @MockitoSpyBean
     private CustomerProfileRepository profiles;
 
+    @MockitoSpyBean
+    private CatalogImporter catalog;
+
     @Autowired
     private CustomerRepository customers;
 
     @Autowired
     private CustomerActivityService activity;
 
-    @Autowired
-    private CatalogImporter catalogImporter;
 
     @Autowired
     private JobScheduler scheduler;
@@ -73,7 +78,7 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM product");
         Files.createDirectories(FIXTURES);
         writeCatalogue();
-        catalogImporter.importFrom(FIXTURES);
+        catalog.importFrom(FIXTURES);
 
         for (int i = 0; i < 3; i++) {
             UUID id = customers.save(Customer.register("reconcile-" + UUID.randomUUID() + "@example.com",
@@ -122,6 +127,41 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
             assertTrue(reconciledRecently(after));
         } finally {
             // Restore what was there, rather than a value of this test's own.
+            jdbc.update("UPDATE job_definition SET enabled = ?, max_attempts = ? WHERE name = 'PROFILE_RECONCILIATION'",
+                    was.get("enabled"), was.get("max_attempts"));
+        }
+    }
+
+    @Test
+    @DisplayName("With no catalogue loaded the run fails once, with the real cause (defect 38)")
+    void noCatalogueFailsTheRunOnce() {
+        // What a restart leaves: product vectors exist only in memory until a
+        // catalogue import loads them.
+        doThrow(new IllegalStateException("No catalogue has been imported yet")).when(catalog).vectors();
+        clearInvocations(catalog);
+
+        IllegalStateException impossible = assertThrows(IllegalStateException.class, activity::reconcileProfiles);
+
+        assertEquals("No catalogue has been imported yet", impossible.getMessage());
+        verify(catalog, times(1)).vectors();
+    }
+
+    @Test
+    @DisplayName("The run record of an impossible run gives the cause, not every customer (defect 38)")
+    void impossibleRunRecordGivesTheCause() {
+        doThrow(new IllegalStateException("No catalogue has been imported yet")).when(catalog).vectors();
+        Map<String, Object> was = jdbc.queryForMap(
+                "SELECT enabled, max_attempts FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'");
+        jdbc.update("UPDATE job_definition SET enabled = true, max_attempts = 1 WHERE name = 'PROFILE_RECONCILIATION'");
+        try {
+            scheduler.trigger("PROFILE_RECONCILIATION", TriggerType.MANUAL, "test");
+            scheduler.tick();
+
+            String message = jdbc.queryForObject(
+                    "SELECT message FROM job_run WHERE job_name = 'PROFILE_RECONCILIATION'", String.class);
+            assertTrue(message.contains("No catalogue has been imported yet"), message);
+            assertFalse(message.contains(before.toString()), message);
+        } finally {
             jdbc.update("UPDATE job_definition SET enabled = ?, max_attempts = ? WHERE name = 'PROFILE_RECONCILIATION'",
                     was.get("enabled"), was.get("max_attempts"));
         }

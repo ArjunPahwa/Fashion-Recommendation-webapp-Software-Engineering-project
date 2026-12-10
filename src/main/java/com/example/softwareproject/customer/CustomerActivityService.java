@@ -12,8 +12,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -126,7 +128,7 @@ public class CustomerActivityService {
         // history has become usable without a profile being written, or whose
         // profile no longer has history behind it, is drift as well.
         int reconciled = 0;
-        List<UUID> failed = new ArrayList<>();
+        Map<UUID, String> failed = new LinkedHashMap<>();
         for (UUID id : customers.findAllIdsInOrder()) {
             if (Thread.currentThread().isInterrupted()) {
                 break;
@@ -135,7 +137,7 @@ public class CustomerActivityService {
                 reconcile(id);
                 reconciled++;
             } catch (RuntimeException e) {
-                failed.add(id);
+                failed.put(id, e.getClass().getSimpleName());
                 log.warn("Profile reconciliation failed for customer {}; continuing", id, e);
             }
         }
