@@ -61,7 +61,7 @@ and anyone may move without a test failing, is not a property.
 
 Listed for the author to confirm or overturn.
 
-- **V8's backfill.** Provenance was never recorded, so every existing row of an imported customer is taken as `IMPORTED`, and every other row as `LIVE`. No exact rule exists, because a live interaction can be a purchase. A live row the demo account made before V8 is therefore replaced at the next import, as it would have been before.
+- **V8's backfill.** *Confirmed by the author.* Every existing row of an imported customer is declared `IMPORTED`. Neither kind nor date can infer provenance: the fixture build rebases imported dates forward by 2,268 days, so they are as recent as live ones. The demo account's likes from before V8 are replaced at the next import.
 - **`interaction.source` has no default.** A writer that forgets to set it fails, rather than being taken as live. One test helper had to name its source because of this.
 - **The new reason values** are `EXPLANATIONS_BUSY` and `GENERATION_FAILED`.
 - **Templates made without asking the model** record 0 attempts.
