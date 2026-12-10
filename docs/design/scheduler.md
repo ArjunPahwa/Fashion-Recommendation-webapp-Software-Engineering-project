@@ -341,7 +341,7 @@ section 3). The other values remain provisional starting values:
 | Tick interval | 5 s |
 | `max_duration_ms` | `CATALOGUE_IMPORT` 1 min, `CUSTOMER_IMPORT` 1 min, `PROFILE_RECONCILIATION` 1 min (measured; was 5, 10 and 10 min, and reconciliation was 4 min until V9) |
 | Blocked-too-long warning | 24 h |
-| Cron schedules | None seeded; the administrator sets them |
+| Cron schedules | `PROFILE_RECONCILIATION` seeded enabled at `0 0 3 * * *`, nightly at 03:00 UTC (V10). The imports are seeded disabled and unscheduled: a job that replaces or destroys data waits for a person, and an idempotent maintenance job may be seeded enabled (CLAUDE.md section 3a). Cron is read in UTC (`JobTimers.trigger`) |
 
 ### 11.6 A timed-out attempt is waited for (defect 19)
 

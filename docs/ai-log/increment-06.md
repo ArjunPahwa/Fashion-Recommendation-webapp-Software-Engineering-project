@@ -46,6 +46,7 @@ them, and no review had seen it.
 | 30 | Cache templates for a minute | `b7d4847`, then `15f5646` |
 | 32 | Fix by provenance, `interaction.source` set to `IMPORTED` or `LIVE`, not by special-casing the demo account. Taken before 31, because it destroys data | `fa025aa`, then `ddd774e` |
 | 31 | Mirror reconciliation: a history phase in one transaction, then each profile in its own transaction under `lockById`. A lock per customer inside the import transaction was rejected, because it blocks interactions for the whole run | `344dcb7`, then `b722017` |
+| Reconciliation schedule | Nightly at 03:00 UTC, enabled by default (V10). The rule is restated by what a job does: a job that replaces or destroys data is seeded disabled, and idempotent maintenance may be seeded enabled. Both imports stay disabled under that rule, for the right reason. Settles the reconciliation frequency in CLAUDE.md section 11 | see below |
 | Reconciliation limit | Derived from the new measurement by the author's rule: ten times the maximum, rounded up to a whole minute. Migration V9 | `a4df9ff`, then `8c5b4fe` |
 
 **Alternative recorded for defect 31.** The importer could write no profiles
@@ -67,6 +68,9 @@ Listed for the author to confirm or overturn.
 - **Templates made without asking the model** record 0 attempts.
 - **The seam in `ExplanationRequests`.** A package-private hook runs between the cache miss and the claim, so the defect 29 test can put the race exactly there. Production code carries a field that only a test sets.
 - **The first use of Mockito.** `RecommendationExplanationFailureTest` uses `@MockitoBean`, because no real failure can be caused on demand. Mockito was already on the classpath through the Spring Boot test starters, so no dependency was added.
+- **Cron is read in UTC.** The author asked which clock 03:00 is in. It had been the host's, through the task scheduler's clock, while the scheduler's own clock is UTC. The assistant pinned it to UTC, which does not depend on where the application is deployed. The other option was a configured zone. 03:00 UTC is 04:00 in Central European winter time.
+- **V5 is not edited.** The author asked for V5's comment to be amended. V5 has been applied to every existing database, and changing its text would change its checksum: Flyway would refuse to start until someone ran `flyway repair`. So the restated rule went into V10's comment, CLAUDE.md section 3a and the scheduler design, each saying that it supersedes V5's wording. V8's comment was edited, because no persistent database is known to have applied it.
+- **The test reset restores the seed.** `JobAdminApiTest`'s reset sets reconciliation back to enabled and nightly, matching what the migrations seed. Every Spring test context now registers a 03:00 UTC timer, so a suite running across 03:00 UTC could see a reconciliation start mid-test. That is unlikely, and not guarded against.
 - **Reconciliation's order.** It runs in customer id order, as the database sorts it, and stops between customers if interrupted.
 
 ## Constraints given
@@ -134,8 +138,6 @@ explanations.
 
 ## Still open
 
-- **Should `CUSTOMER_IMPORT` be schedulable?** The author asked for reasoning before any change; it is not yet decided.
-- **`PROFILE_RECONCILIATION` has no schedule.** CLAUDE.md section 3a calls it a scheduled job, but it is seeded disabled with no cron expression, and its frequency is still open in CLAUDE.md section 11.
 - **The explanation measurement**, carried over from increment 5.
 - **OpenAPI documentation**, carried over from increment 5.
 

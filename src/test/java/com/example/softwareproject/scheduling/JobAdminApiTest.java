@@ -55,9 +55,13 @@ class JobAdminApiTest extends AbstractIntegrationTest {
         // JobSchedulerTest's own definitions, if it ran first in this JVM.
         jdbc.update("UPDATE job_definition SET depends_on = NULL WHERE name LIKE 'TEST_%'");
         jdbc.update("DELETE FROM job_definition WHERE name LIKE 'TEST_%'");
+        // Back to what the migrations seed: the imports disabled and
+        // unscheduled, reconciliation nightly (V10).
         jdbc.update("""
                 UPDATE job_definition
-                   SET enabled = false, cron_expression = NULL, last_succeeded_at = NULL,
+                   SET enabled = (name = 'PROFILE_RECONCILIATION'),
+                       cron_expression = CASE name WHEN 'PROFILE_RECONCILIATION' THEN '0 0 3 * * *' END,
+                       last_succeeded_at = NULL,
                        version = 0, max_attempts = 3, backoff_seconds = 60,
                        depends_on = CASE name WHEN 'CUSTOMER_IMPORT' THEN 'CATALOGUE_IMPORT' END
                  WHERE name IN ('CATALOGUE_IMPORT', 'CUSTOMER_IMPORT', 'PROFILE_RECONCILIATION')
