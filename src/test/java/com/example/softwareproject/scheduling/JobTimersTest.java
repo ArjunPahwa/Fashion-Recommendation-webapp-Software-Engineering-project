@@ -92,6 +92,18 @@ class JobTimersTest {
         assertEquals(Instant.parse("2026-12-11T03:00:00Z"), next);
     }
 
+    @Test
+    @DisplayName("Timers switched off register nothing, whatever the definition says (defect 34)")
+    void disabledTimersRegisterNothing() {
+        JobTimers off = new JobTimers(taskScheduler, new JobScheduler(
+                null, List.of(), Clock.systemUTC(), SchedulerSettings.defaults(), (run, from, to) -> { }), false);
+
+        off.register(definition(NEW_YEAR, true));
+
+        assertEquals(Map.of(), off.registered());
+        assertEquals(0, queued());
+    }
+
     private int queued() {
         ThreadPoolTaskScheduler scheduler = taskScheduler;
         scheduler.getScheduledThreadPoolExecutor().purge();

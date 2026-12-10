@@ -46,8 +46,9 @@ class SchedulingConfiguration {
     }
 
     @Bean
-    JobTimers jobTimers(ThreadPoolTaskScheduler jobTaskScheduler, JobScheduler jobScheduler) {
-        return new JobTimers(jobTaskScheduler, jobScheduler);
+    JobTimers jobTimers(ThreadPoolTaskScheduler jobTaskScheduler, JobScheduler jobScheduler,
+                        @Value("${app.scheduler.timers-enabled}") boolean timersEnabled) {
+        return new JobTimers(jobTaskScheduler, jobScheduler, timersEnabled);
     }
 
     @Bean

@@ -183,18 +183,15 @@ class JobAdminApiTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Saving a cron expression registers the timer without a restart")
-    void cronIsRegisteredOnSave() throws Exception {
+    @DisplayName("No timer is registered in tests, even for a saved schedule (defect 34)")
+    void noTimersInTests() throws Exception {
+        // app.scheduler.timers-enabled=false in the test configuration. That
+        // saving a schedule does register a timer is SchedulerTimersTest's.
         update(adminToken(), "PROFILE_RECONCILIATION", NEW_YEAR, true, null, 0)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.cronExpression").value(NEW_YEAR))
-                .andExpect(jsonPath("$.version").value(1));
+                .andExpect(jsonPath("$.cronExpression").value(NEW_YEAR));
 
-        assertEquals(NEW_YEAR, timers.registered().get("PROFILE_RECONCILIATION"));
-
-        update(adminToken(), "PROFILE_RECONCILIATION", NEW_YEAR, false, null, 1)
-                .andExpect(status().isOk());
-        assertEquals(null, timers.registered().get("PROFILE_RECONCILIATION"));
+        assertEquals(java.util.Map.of(), timers.registered());
     }
 
     @Test

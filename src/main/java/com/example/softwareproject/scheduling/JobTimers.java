@@ -31,9 +31,17 @@ public class JobTimers {
     private final JobScheduler scheduler;
     private final Map<String, Registration> registrations = new TreeMap<>();
 
+    private final boolean enabled;
+
     public JobTimers(TaskScheduler taskScheduler, JobScheduler scheduler) {
+        this(taskScheduler, scheduler, true);
+    }
+
+    /** enabled is not yet honoured: defect 34's failing tests come first. */
+    public JobTimers(TaskScheduler taskScheduler, JobScheduler scheduler, boolean enabled) {
         this.taskScheduler = taskScheduler;
         this.scheduler = scheduler;
+        this.enabled = enabled;
     }
 
     public synchronized void register(JobDefinition definition) {
