@@ -322,8 +322,8 @@ class RecommendationApiTest extends AbstractIntegrationTest {
 
     private void purchase(UUID customer, String product) {
         jdbc.update("""
-                INSERT INTO interaction (customer_id, product_id, kind, occurred_at)
-                VALUES (?, ?, 'PURCHASE', now())
+                INSERT INTO interaction (customer_id, product_id, kind, occurred_at, source)
+                VALUES (?, ?, 'PURCHASE', now(), 'LIVE')
                 """, customer, product);
     }
 

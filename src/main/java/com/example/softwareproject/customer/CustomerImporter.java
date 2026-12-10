@@ -148,9 +148,13 @@ public class CustomerImporter {
                                   Map<String, List<CustomerInteraction>> history) {
         List<UUID> ids = imported.stream().map(Customer::getId).toList();
         // A re-import replaces history rather than appending to it, so running
-        // the import twice does not double every customer's purchases.
+        // the import twice does not double every customer's purchases. Only
+        // the history an import wrote: what a customer did in the application
+        // is LIVE and stays (defect 32). Deciding by where a row came from
+        // rather than by who the customer is, because any imported customer
+        // allowed to sign in would otherwise have the same hole.
         for (UUID id : ids) {
-            jdbc.update("DELETE FROM interaction WHERE customer_id = ?", id);
+            jdbc.update("DELETE FROM interaction WHERE customer_id = ? AND source = 'IMPORTED'", id);
         }
 
         List<Object[]> rows = new ArrayList<>();
