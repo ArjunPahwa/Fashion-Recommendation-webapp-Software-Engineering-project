@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -165,6 +166,33 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
             jdbc.update("UPDATE job_definition SET enabled = ?, max_attempts = ? WHERE name = 'PROFILE_RECONCILIATION'",
                     was.get("enabled"), was.get("max_attempts"));
         }
+    }
+
+    @Test
+    @DisplayName("An interrupt mid-customer stops the run, rather than counting as that customer's failure")
+    void interruptStopsTheRun() throws Exception {
+        // The scheduler abandons an attempt past its limit with cancel(true),
+        // an interrupt. The catch that lets the run pass a failing customer
+        // must not also let it pass the interrupt, or the abandoned attempt
+        // would go on beside its retry (increment 7 review, finding 2).
+        doAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            return invocation.callRealMethod();
+        }).when(profiles).findById(before);
+
+        Thread run = new Thread(() -> {
+            try {
+                activity.reconcileProfiles();
+            } catch (RuntimeException expected) {
+                // Whether the interrupted customer counts as failed is not
+                // what this test is about.
+            }
+        });
+        run.start();
+        run.join(30_000);
+
+        assertFalse(run.isAlive());
+        assertFalse(reconciledRecently(after), "the run went on past the interrupt");
     }
 
     private boolean reconciledRecently(UUID id) {
