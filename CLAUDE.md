@@ -298,6 +298,11 @@ If something here looks necessary, raise it as a scope decision — do not add i
 - Do not write code that violates section 1 or section 3, even if asked to in
   passing — point out the conflict instead.
 - Never commit secrets, dataset files, model weights, or generated artifacts.
+- **A merged migration is never edited, not even its comments.** Flyway
+  checksums the whole file, so an edit breaks every database that already
+  applied it, while fresh databases, the test suite and CI stay green
+  (defect 37). A correction becomes a new migration, or goes in the design
+  documents.
 - Never commit to `main`. Every increment is done on its own branch and merged
   by pull request — see section 9a.
 
