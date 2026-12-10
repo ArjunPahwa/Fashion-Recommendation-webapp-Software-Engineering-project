@@ -27,6 +27,7 @@ public record RecommendationResponse(
         List<ProductResponse> products,
         List<Candidate.Source> sourcesUsed,
         List<Candidate.Source> sourcesEmpty,
+        List<Candidate.Source> sourcesFailed,
         boolean degraded,
         String reason,
         List<PolicyApplication> applications,

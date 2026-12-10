@@ -1,5 +1,8 @@
 package com.example.softwareproject.orchestration;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Duration;
 import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductResponse;
@@ -77,9 +80,25 @@ public class RecommendationOrchestrator {
     private final PostRankingEvaluator postRanking = new PostRankingEvaluator();
     private final RankFusion fusion = new RankFusion(FusionWeights.defaults());
 
+    private final Duration sourceTimeout;
+    private final Duration retrievalBudget;
+
+    @Autowired
     RecommendationOrchestrator(List<CandidateSource> sources, PolicyStore policies,
                                CustomerContextQueries customers, CatalogQueries catalogue,
-                               CatalogImporter catalog) {
+                               CatalogImporter catalog,
+                               @Value("${app.recommendation.source-timeout-ms}") long sourceTimeoutMs,
+                               @Value("${app.recommendation.retrieval-budget-ms}") long retrievalBudgetMs) {
+        this(sources, policies, customers, catalogue, catalog,
+                Duration.ofMillis(sourceTimeoutMs), Duration.ofMillis(retrievalBudgetMs));
+    }
+
+    /** With the time limits given directly, so a test can shorten them. */
+    RecommendationOrchestrator(List<CandidateSource> sources, PolicyStore policies,
+                               CustomerContextQueries customers, CatalogQueries catalogue,
+                               CatalogImporter catalog, Duration sourceTimeout, Duration retrievalBudget) {
+        this.sourceTimeout = sourceTimeout;
+        this.retrievalBudget = retrievalBudget;
         this.sources = sources;
         this.policies = policies;
         this.customers = customers;
@@ -121,7 +140,7 @@ public class RecommendationOrchestrator {
             // failure, not an error. Returning one is what lets the response
             // say why, which a 500 would hide.
             return new Recommendations(List.of(), List.of(), List.of(), List.copyOf(used),
-                    List.copyOf(empty), true, "NO_CANDIDATES",
+                    List.copyOf(empty), List.of(), true, "NO_CANDIDATES",
                     java.util.Collections.unmodifiableMap(stages));
         }
 
@@ -154,7 +173,7 @@ public class RecommendationOrchestrator {
                     customerId, used, empty, reason);
         }
         return new Recommendations(products, List.copyOf(applications), selected.overrides(),
-                List.copyOf(used), List.copyOf(empty), degraded, reason,
+                List.copyOf(used), List.copyOf(empty), List.of(), degraded, reason,
                 java.util.Collections.unmodifiableMap(stages));
     }
 

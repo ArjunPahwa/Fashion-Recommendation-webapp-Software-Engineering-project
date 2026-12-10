@@ -24,6 +24,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import com.example.softwareproject.customer.CustomerContextQueries;
+import com.example.softwareproject.catalog.CatalogQueries;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
@@ -234,6 +237,66 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
         assertFalse(result.sourcesUsed().contains(Candidate.Source.POPULARITY));
     }
 
+    // ------------------------------------------------- source failure (defect 22)
+
+    @Test
+    @DisplayName("A source that throws is recorded and left out; the others still fuse")
+    void singleSourceFailure() {
+        Recommendations result = with(throwing(Candidate.Source.VISUAL)).recommend(CUSTOMER, 5);
+
+        assertFalse(result.products().isEmpty(), "popularity still carries the request");
+        assertEquals(List.of(Candidate.Source.VISUAL), result.sourcesFailed());
+        assertTrue(result.degraded());
+        assertEquals("SOURCE_FAILED", result.reason());
+    }
+
+    @Test
+    @DisplayName("A source over its time limit is abandoned, not waited for")
+    void perSourceTimeout() {
+        RecommendationOrchestrator orchestrator = with(hanging(Candidate.Source.BPR));
+
+        long started = System.nanoTime();
+        Recommendations result = orchestrator.recommend(CUSTOMER, 5);
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+
+        assertTrue(elapsedMs < 2_000, "the request must not wait for the hung source, took " + elapsedMs + " ms");
+        assertEquals(List.of(Candidate.Source.BPR), result.sourcesFailed());
+        assertFalse(result.products().isEmpty());
+        assertEquals("SOURCE_FAILED", result.reason());
+    }
+
+    @Test
+    @DisplayName("Every source failing gives an empty list with the reason, not an exception")
+    void totalFailure() {
+        Recommendations result = new RecommendationOrchestrator(
+                List.of(throwing(Candidate.Source.POPULARITY), throwing(Candidate.Source.VISUAL),
+                        throwing(Candidate.Source.BPR)),
+                policies, customers, catalogue, catalogImporter, Duration.ofMillis(100), Duration.ofMillis(150))
+                .recommend(CUSTOMER, 5);
+
+        assertTrue(result.products().isEmpty());
+        assertEquals(3, result.sourcesFailed().size());
+        assertTrue(result.degraded());
+        assertEquals("NO_CANDIDATES", result.reason());
+    }
+
+    @Test
+    @DisplayName("Sources are called concurrently: three slow sources cost one, not three")
+    void sourcesRunConcurrently() {
+        RecommendationOrchestrator orchestrator = new RecommendationOrchestrator(
+                List.of(slow(Candidate.Source.POPULARITY), slow(Candidate.Source.VISUAL), slow(Candidate.Source.BPR)),
+                policies, customers, catalogue, catalogImporter, Duration.ofMillis(400), Duration.ofMillis(500));
+        orchestrator.recommend(CUSTOMER, 5);
+
+        long started = System.nanoTime();
+        Recommendations result = orchestrator.recommend(CUSTOMER, 5);
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+
+        assertEquals(List.of(), result.sourcesFailed());
+        assertTrue(elapsedMs < 2 * SLOW_MS, "three sources of " + SLOW_MS + " ms each took " + elapsedMs
+                + " ms; called one after another they would take at least " + 3 * SLOW_MS);
+    }
+
     // ------------------------------------------------------- stage timings
 
     @Test
@@ -314,6 +377,72 @@ class RecommendationOrchestratorTest extends AbstractIntegrationTest {
                 ConditionGroup.all(new Condition(ConditionField.CONTEXT_REQUEST_TYPE,
                         Condition.Operator.EQ, "HOMEPAGE")),
                 new PolicyAction.CapPerCategory(limit));
+    }
+
+    // ------------------------------------------------------------ fake sources
+
+    private static final long SLOW_MS = 150;
+
+    @Autowired
+    private List<CandidateSource> realSources;
+
+    @Autowired
+    private CustomerContextQueries customers;
+
+    @Autowired
+    private CatalogQueries catalogue;
+
+    /** The real sources, with one replaced, and short time limits. */
+    private RecommendationOrchestrator with(CandidateSource replacement) {
+        List<CandidateSource> sources = new java.util.ArrayList<>();
+        for (CandidateSource source : realSources) {
+            sources.add(source.source() == replacement.source() ? replacement : source);
+        }
+        return new RecommendationOrchestrator(sources, policies, customers, catalogue, catalogImporter,
+                Duration.ofMillis(100), Duration.ofMillis(150));
+    }
+
+    private static CandidateSource throwing(Candidate.Source which) {
+        return source(which, () -> {
+            throw new IllegalStateException(which + " is down");
+        });
+    }
+
+    /** Ignores interruption, as a stuck database call would. */
+    private static CandidateSource hanging(Candidate.Source which) {
+        return source(which, () -> {
+            long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < until) {
+                Thread.onSpinWait();
+            }
+            return List.of();
+        });
+    }
+
+    private static CandidateSource slow(Candidate.Source which) {
+        return source(which, () -> {
+            try {
+                Thread.sleep(SLOW_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return List.of(new SourceCandidate("p-high", 1, 1.0));
+        });
+    }
+
+    private static CandidateSource source(Candidate.Source which,
+                                          java.util.function.Supplier<List<SourceCandidate>> work) {
+        return new CandidateSource() {
+            @Override
+            public Candidate.Source source() {
+                return which;
+            }
+
+            @Override
+            public List<SourceCandidate> retrieve(RetrievalRequest request) {
+                return work.get();
+            }
+        };
     }
 
     // ---------------------------------------------------------------- fixture

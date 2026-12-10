@@ -62,6 +62,7 @@ public class RecommendationController {
                 products,
                 result.sourcesUsed(),
                 result.sourcesEmpty(),
+                result.sourcesFailed(),
                 result.degraded(),
                 result.reason(),
                 // Attribution names the policies behind the ordering, which is
