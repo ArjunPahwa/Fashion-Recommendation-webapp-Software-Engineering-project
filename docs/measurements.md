@@ -130,8 +130,10 @@ inserts rows rather than matching existing ones, was not measured.
 **What this means for `max_duration_ms`.** The seeded limits (5, 10 and 10
 minutes) are about 820, 180 and 32 times the observed maximum. They would
 catch a hung job, but only after waiting minutes longer than any real run
-takes. They stay provisional until the author decides how to set them from
-these figures. With 10 runs, the nearest-rank p95
+takes. The author set them as ten times the observed maximum, rounded up to a whole
+minute: 1, 1 and 4 minutes (migration V6). The margin covers what the
+measurement did not, namely a first import into an empty database and a busy
+machine. With 10 runs, the nearest-rank p95
 and p99 are both the maximum, so ten runs show where the bulk of the run
 times lies, not how long the tail is. How to set a limit from them is the
 author's decision, recorded in the scheduler design, section 11.5.

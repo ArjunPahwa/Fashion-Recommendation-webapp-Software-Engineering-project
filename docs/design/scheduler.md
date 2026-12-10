@@ -330,14 +330,16 @@ reconciliation by one run — is immaterial at three jobs.
 
 ### 11.5 Values for section 10
 
-Provisional. `max_duration_ms` is to be replaced by the job run times in
-`docs/measurements.md` section 3, which are pending a rerun:
+`max_duration_ms` was set from measurement on 2026-12-10, by the author's
+rule: ten times the largest of ten measured run times, rounded up to a
+whole minute (migration V6; the figures are in `docs/measurements.md`
+section 3). The other values remain provisional starting values:
 
 | Value | Starting value |
 |---|---|
 | Heartbeat interval / stale threshold | 10 s / 60 s, as section 5 |
 | Tick interval | 5 s |
-| `max_duration_ms` | `CATALOGUE_IMPORT` 5 min, `CUSTOMER_IMPORT` 10 min, `PROFILE_RECONCILIATION` 10 min |
+| `max_duration_ms` | `CATALOGUE_IMPORT` 1 min, `CUSTOMER_IMPORT` 1 min, `PROFILE_RECONCILIATION` 4 min (measured; was 5, 10 and 10 min) |
 | Blocked-too-long warning | 24 h |
 | Cron schedules | None seeded; the administrator sets them |
 
