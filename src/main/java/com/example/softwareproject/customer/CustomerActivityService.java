@@ -116,7 +116,10 @@ public class CustomerActivityService {
      * them every night. At the end, if any failed, the run throws
      * ReconciliationIncompleteException naming them: the scheduler records it
      * as FAILED with that message, so the run is not reported as succeeded and
-     * nothing is hidden.
+     * nothing is hidden. The message names each failure's exception type and is
+     * capped, giving the first ids and a total (defect 38). A run that cannot
+     * reconcile anyone, because no catalogue is loaded, fails at once with
+     * that cause instead.
      *
      * Stops early if interrupted, which is how the scheduler abandons an
      * attempt past its time limit; the customers already done stay done.
@@ -127,6 +130,12 @@ public class CustomerActivityService {
         // Every customer, not only those with a profile: a customer whose
         // history has become usable without a profile being written, or whose
         // profile no longer has history behind it, is drift as well.
+        // A precondition of the whole run, checked once (defect 38). Without a
+        // catalogue in memory, as after a restart before any import, no
+        // customer can be reconciled: that is one impossible run with one
+        // cause, not a failure per customer with the cause lost.
+        catalog.vectors();
+
         int reconciled = 0;
         Map<UUID, String> failed = new LinkedHashMap<>();
         for (UUID id : customers.findAllIdsInOrder()) {
