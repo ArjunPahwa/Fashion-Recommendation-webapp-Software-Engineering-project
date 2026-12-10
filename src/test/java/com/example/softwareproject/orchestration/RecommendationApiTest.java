@@ -260,7 +260,7 @@ class RecommendationApiTest extends AbstractIntegrationTest {
 
         assertTrue(body.contains("\"source\":\"TEMPLATE\""), body);
         assertTrue(body.contains("\"reason\":\"LLM_UNAVAILABLE\""), body);
-        assertTrue(body.contains("purchased 2 items in this colour"),
+        assertTrue(body.contains("Previous purchases recorded: 2 in Black"),
                 "evidence counts purchases, so two purchases of a Black product count twice: " + body);
         assertTrue(body.indexOf(TOP) < body.indexOf(SECOND), "the order asked for is kept: " + body);
 

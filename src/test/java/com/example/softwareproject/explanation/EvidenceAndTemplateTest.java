@@ -61,13 +61,14 @@ class EvidenceAndTemplateTest {
     // --------------------------------------------------------------- template
 
     @Test
-    @DisplayName("The template passes the validator by construction")
+    @DisplayName("The template passes the validator, then renders the evidence's numbers")
     void templateIsValid() {
         GeneratedExplanation template = ExplanationTemplate.from(top(), 1);
 
         assertEquals(List.of(), validator.validate(template, byId(top())), template.text());
-        assertTrue(template.text().contains("53"), template.text());
-        assertTrue(template.text().contains("12"), template.text());
+        String rendered = ExplanationRenderer.render(template.text(), top());
+        assertTrue(rendered.contains("53 in Black"), rendered);
+        assertTrue(rendered.contains("12 in Garment Upper body"), rendered);
     }
 
     @Test
@@ -78,8 +79,19 @@ class EvidenceAndTemplateTest {
         GeneratedExplanation template = ExplanationTemplate.from(nothing, 1);
 
         assertEquals(List.of(), validator.validate(template, byId(nothing)), template.text());
-        assertTrue(template.text().toLowerCase().contains("no previous purchases"), template.text());
-        assertFalse(template.text().contains("0"), "absence in words, not as a numeral: " + template.text());
+        String rendered = ExplanationRenderer.render(template.text(), nothing);
+        assertTrue(rendered.toLowerCase().contains("no previous purchases"), rendered);
+        assertFalse(rendered.matches(".*\\d.*"), "absence in words, not as a numeral: " + rendered);
+    }
+
+    @Test
+    @DisplayName("A count of one reads correctly")
+    void countOfOne() {
+        Evidence once = evidence(TOP, "Vest top", "Black", 1, "Garment Upper body", 1, "Jersey Basic", 0, 1);
+
+        String rendered = ExplanationRenderer.render(ExplanationTemplate.from(once, 1).text(), once);
+
+        assertFalse(rendered.contains("1 items"), rendered);
     }
 
     @Test

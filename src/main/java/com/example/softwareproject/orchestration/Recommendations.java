@@ -19,6 +19,10 @@ import java.util.Map;
  * `applications` carries every policy effect that produced this order, so the
  * answer can be explained without re-running anything.
  *
+ * `sourcesFailed` names the sources that threw or ran out of time
+ * (orchestrator.md section 5.1): recorded and left out of fusion, never an
+ * error for the request.
+ *
  * `stageNanos` is how long each pipeline stage took, in pipeline order, for
  * the per-stage latency measurement CLAUDE.md section 7 requires. Internal:
  * it is not part of the HTTP response.
@@ -34,6 +38,7 @@ public record Recommendations(
         List<PostRankingEvaluation.CapOverride> overrides,
         List<Candidate.Source> sourcesUsed,
         List<Candidate.Source> sourcesEmpty,
+        List<Candidate.Source> sourcesFailed,
         boolean degraded,
         String reason,
         Map<String, Long> stageNanos) {

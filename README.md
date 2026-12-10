@@ -28,7 +28,7 @@ approved proposal is the specification it answers to.
   - Duplicate runs are prevented in the database.
   - Runs orphaned by a crash are recovered through heartbeats.
 - **Explanations** are generated asynchronously and never delay a recommendation.
-  - The model must return structured claims, and seven rules check every claim against the customer's purchase evidence.
+  - The model never writes a number. It writes placeholders such as `{colour_group.count}`, eight rules check them against the customer's purchase evidence, and only then does Spring Boot fill in the counts and values.
   - A rejected explanation is retried up to three attempts. After that, or whenever the model is unreachable, the response falls back to a template and says so.
 - **Security** uses JWT authentication with BCrypt password hashing and two roles, `CUSTOMER` and `ADMIN`. Every policy, job and import endpoint is admin-only.
 
@@ -83,7 +83,7 @@ Set `JWT_SECRET`, which has no default, deliberately: a missing signing key
 stops startup rather than leaving a weak one in place. Optional settings:
 
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD` seed the first administrator.
-- `APP_DEMO_CUSTOMER_EMAIL` and `APP_DEMO_CUSTOMER_PASSWORD` give the first imported customer a usable sign-in. Every other imported customer has an unusable password hash.
+- `DEMO_EMAIL` and `DEMO_PASSWORD` give the first imported customer a usable sign-in. Every other imported customer has an unusable password hash.
 - `OLLAMA_URL`, `OLLAMA_MODEL` (default `qwen2.5:3b`) and `OLLAMA_SEED` configure the explanation model.
 - `CATALOG_IMAGES` points at the product photographs. Without it, the frontend draws placeholders.
 

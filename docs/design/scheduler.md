@@ -343,7 +343,35 @@ section 3). The other values remain provisional starting values:
 | Blocked-too-long warning | 24 h |
 | Cron schedules | None seeded; the administrator sets them |
 
-### 11.6 Test count
+### 11.6 A timed-out attempt is waited for (defect 19)
+
+Cancelling a timed-out attempt only interrupts its thread, and none of the
+jobs responds to interruption: each is one transaction that runs to the end.
+The attempt's row has already left `RUNNING`, so the one-active-run index no
+longer covers it, and a retry would start beside it.
+
+By the author's decision on 2026-12-10, the scheduler records each job's
+latest worker, and a due `PENDING` run of that job waits, still `PENDING`,
+until the worker has finished. The alternative, making jobs stop on
+interruption, was rejected as the sole guarantee: it would need every future
+job to get it right. Cost: a job that never finishes holds its own retries
+until the process restarts.
+
+### 11.7 A failed attempt moves in one transaction (defect 20)
+
+The failure path is two transitions: `RUNNING` to `FAILED` or `TIMED_OUT`,
+then on to `PENDING` or `FAILED_TERMINAL`. The middle states are not in the
+one-active-run index. Written separately, a trigger between the two writes
+could insert a second run and strand the first in `FAILED`, and a crash
+between them did the same.
+
+By the author's decision on 2026-12-10, both moves commit in one
+transaction, so no other connection sees the middle state. A crash rolls
+back to `RUNNING`, which heartbeat recovery already handles. Both
+transitions are still reported to the listener, after the commit. Widening
+the index was rejected: it would have left the crash case open.
+
+### 11.8 Test count
 
 Section 9 has 25 rows, not the 26 stated elsewhere. The suite implements the
 25, plus an exhaustive check of every pair of states against section 2.1

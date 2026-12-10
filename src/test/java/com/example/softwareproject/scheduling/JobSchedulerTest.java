@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.example.softwareproject.scheduling.JobStatus.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -373,6 +374,108 @@ class JobSchedulerTest extends AbstractIntegrationTest {
         assertEquals("TIMED_OUT", after.reason());
         assertTrue(sequence(run.id()).containsAll(List.of(step(RUNNING, TIMED_OUT), step(TIMED_OUT, PENDING))),
                 sequence(run.id()).toString());
+    }
+
+    @Test
+    @DisplayName("A timed-out attempt that ignores interruption is not overlapped by its retry (defect 19)")
+    void timedOutAttemptIsNotOverlapped() throws Exception {
+        // None of the real jobs responds to interruption: each is one
+        // transaction that runs to the end. This job does the same, busy-
+        // waiting until released, so cancelling it does not stop it.
+        define("TEST_A", null, 3, 200);
+        AtomicBoolean release = new AtomicBoolean(false);
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger mostAtOnce = new AtomicInteger();
+        AtomicInteger starts = new AtomicInteger();
+        Job stubborn = job("TEST_A", () -> {
+            starts.incrementAndGet();
+            mostAtOnce.accumulateAndGet(running.incrementAndGet(), Math::max);
+            try {
+                while (!release.get()) {
+                    Thread.onSpinWait();
+                }
+                return 1;
+            } finally {
+                running.decrementAndGet();
+            }
+        });
+        JobScheduler scheduler = scheduler(stubborn);
+        try {
+            overlapScenario(scheduler, release, running, mostAtOnce, starts);
+        } finally {
+            // A failure must not leave spinning workers behind for the rest
+            // of the suite.
+            release.set(true);
+        }
+    }
+
+    private void overlapScenario(JobScheduler scheduler, AtomicBoolean release, AtomicInteger running,
+                                 AtomicInteger mostAtOnce, AtomicInteger starts) throws Exception {
+        JobRun run = scheduler.trigger("TEST_A", TriggerType.MANUAL, null);
+        scheduler.tick();
+        assertEquals(PENDING, store.run(run.id()).orElseThrow().status());
+        assertEquals(1, running.get(), "the timed-out attempt is still working");
+
+        clock.advance(Duration.ofSeconds(61));
+        scheduler.tick();
+
+        assertEquals(1, starts.get(), "the retry must not start while the first attempt still runs");
+        assertEquals(PENDING, store.run(run.id()).orElseThrow().status());
+
+        release.set(true);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (running.get() > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        scheduler.tick();
+
+        assertEquals(2, starts.get(), "once the first attempt has finished, the retry runs");
+        assertEquals(1, mostAtOnce.get(), "never two attempts at once");
+        assertEquals(SUCCEEDED, store.run(run.id()).orElseThrow().status());
+    }
+
+    @Test
+    @DisplayName("A trigger during a failed attempt's retry is SKIPPED, and the retry is not stranded (defect 20)")
+    void triggerDuringFailureIsSkipped() throws Exception {
+        // The failure path goes RUNNING -> FAILED -> PENDING. FAILED is not
+        // covered by the one-active-run index, so a trigger that lands between
+        // the two moves must not be able to slip a second run in. The listener
+        // fires as the run reaches FAILED, which is that moment, and triggers
+        // from another thread as a timer or an administrator would.
+        define("TEST_A", null, 3);
+        AtomicInteger calls = new AtomicInteger();
+        List<JobRun> concurrent = Collections.synchronizedList(new ArrayList<>());
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        JobScheduler[] holder = new JobScheduler[1];
+        JobScheduler scheduler = new JobScheduler(store, List.of(failing("TEST_A", calls)), clock,
+                new SchedulerSettings(Duration.ofMillis(50), Duration.ofSeconds(60), Duration.ofHours(24)),
+                (run, from, to) -> {
+                    transitions.add(new Transition(run.id(), from, to, run));
+                    if (to == FAILED && concurrent.isEmpty()) {
+                        try {
+                            concurrent.add(other.submit(() ->
+                                    holder[0].trigger("TEST_A", TriggerType.SCHEDULED, null))
+                                    .get(5, TimeUnit.SECONDS));
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                });
+        holder[0] = scheduler;
+        try {
+            JobRun run = scheduler.trigger("TEST_A", TriggerType.MANUAL, null);
+            scheduler.tick();
+
+            JobRun after = store.run(run.id()).orElseThrow();
+            assertEquals(PENDING, after.status(), "the retry must not be stranded in FAILED");
+            assertEquals(2, after.attempt());
+            assertEquals(1, concurrent.size());
+            assertEquals(SKIPPED, concurrent.getFirst().status());
+            assertEquals("ALREADY_ACTIVE", concurrent.getFirst().reason());
+            assertEquals(1, store.runs("TEST_A").stream().filter(r -> r.status().isActive()).count());
+        } finally {
+            other.shutdownNow();
+        }
     }
 
     // ------------------------------------------------------------------ crash

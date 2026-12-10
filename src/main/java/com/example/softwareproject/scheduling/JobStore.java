@@ -135,6 +135,23 @@ public class JobStore {
      * transaction: the dependency rule reads the mark, and a success that
      * reached one and not the other would unblock or block the wrong runs.
      */
+    /**
+     * Two guarded moves of one run, committed together or not at all. Defect
+     * 20: a failed attempt passes through FAILED or TIMED_OUT, which the
+     * one-active-run index does not cover; in one transaction no other
+     * connection ever sees the run there.
+     */
+    public boolean updateTwice(JobRun first, JobStatus expected, JobRun second) {
+        Boolean done = transactions.execute(status -> {
+            if (!update(first, expected) || !update(second, first.status())) {
+                status.setRollbackOnly();
+                return false;
+            }
+            return true;
+        });
+        return Boolean.TRUE.equals(done);
+    }
+
     public boolean succeed(JobRun run, JobStatus expected) {
         Boolean done = transactions.execute(status -> {
             if (!update(run, expected)) {

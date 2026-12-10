@@ -62,16 +62,19 @@ public class RecommendationController {
                 products,
                 result.sourcesUsed(),
                 result.sourcesEmpty(),
+                result.sourcesFailed(),
                 result.degraded(),
                 result.reason(),
                 // Attribution names the policies behind the ordering, which is
                 // the administrator's merchandising strategy. A customer gets
                 // the products; only an admin is told why they are in that
                 // order.
-                customer.role() == CustomerRole.ADMIN ? result.applications() : null,
+                customer.role() == CustomerRole.ADMIN
+                        ? result.applications().stream().map(PolicyApplicationResponse::from).toList() : null,
                 // Same rule: a cap that did nothing must be visible to whoever
                 // can change it, and to nobody else.
-                customer.role() == CustomerRole.ADMIN ? result.overrides() : null,
+                customer.role() == CustomerRole.ADMIN
+                        ? result.overrides().stream().map(CapOverrideResponse::from).toList() : null,
                 // Started here and never waited for: generation takes seconds
                 // and this response has a 500 ms budget (CLAUDE.md section 7).
                 result.products().isEmpty() ? null

@@ -56,49 +56,71 @@ Two runs measure the policy engine's cost:
 
 The engine's cost is the difference between these two measured runs.
 
-**Results.** 2026-12-10, 14:28, commit `13316c6`, on AC power with the
-`performance` profile. The CPU governor reads `powersave`, which is how the
-`intel_pstate` driver names its only active governor. The power profile, not
-the governor's name, decides the clock. Each condition ran once, in its own
-JVM: 200 warm-up requests, then 1,000 measured.
+**Results.** 2026-12-10, 15:25, commit `d789f58`: concurrent retrieval with
+time limits, after defect 22. On AC power with the `performance` profile.
+The CPU governor reads `powersave`, which is how the `intel_pstate` driver
+names its only active governor; the power profile, not the governor's name,
+decides the clock. Each condition ran once, in its own JVM: 200 warm-up
+requests, then 1,000 measured. The second run's machine record notes
+uncommitted changes; those were edits to the increment log, with no code
+changed.
 
 | Stage | 3 policies: p50 ms | p95 ms | p99 ms | No policies: p50 ms | p95 ms | p99 ms |
 |---|---:|---:|---:|---:|---:|---:|
-| Customer context and enabled policies | 1.842 | 2.794 | 3.796 | 1.722 | 2.672 | 3.430 |
-| Source selection | 0.013 | 0.028 | 0.045 | 0.012 | 0.027 | 0.044 |
-| Retrieval: `POPULARITY` | 0.354 | 0.796 | 1.021 | 0.362 | 0.764 | 1.045 |
-| Retrieval: `VISUAL` (brute-force scan) | 2.915 | 4.861 | 5.158 | 2.952 | 4.061 | 5.044 |
-| Retrieval: `BPR` | 0.175 | 0.382 | 0.503 | 0.165 | 0.354 | 0.519 |
-| Fusion | 0.050 | 0.074 | 0.101 | 0.049 | 0.072 | 0.089 |
-| Candidate building | 1.259 | 2.115 | 2.915 | 1.251 | 2.007 | 2.890 |
-| Candidate policy evaluation | 0.027 | 0.048 | 0.067 | 0.008 | 0.020 | 0.031 |
-| Post-ranking (cap) | 0.020 | 0.035 | 0.055 | 0.013 | 0.025 | 0.032 |
-| **Orchestrator total** | **6.729** | **10.291** | **12.463** | **6.604** | **9.714** | **12.090** |
-| **Whole HTTP request** | **9.769** | **15.116** | **22.286** | **8.482** | **12.406** | **13.805** |
+| Customer context and enabled policies | 2.159 | 3.243 | 3.718 | 1.771 | 3.023 | 3.409 |
+| Source selection | 0.015 | 0.028 | 0.045 | 0.012 | 0.024 | 0.040 |
+| Retrieval: `POPULARITY` | 0.708 | 1.118 | 1.368 | 0.685 | 1.079 | 1.304 |
+| Retrieval: `VISUAL` (brute-force scan) | 3.161 | 5.221 | 5.555 | 2.976 | 5.047 | 5.300 |
+| Retrieval: `BPR` | 0.414 | 0.671 | 0.809 | 0.390 | 0.617 | 0.708 |
+| Fusion | 0.073 | 0.097 | 0.127 | 0.071 | 0.095 | 0.110 |
+| Candidate building | 1.547 | 2.326 | 2.845 | 1.331 | 2.159 | 2.494 |
+| Candidate policy evaluation | 0.030 | 0.052 | 0.070 | 0.009 | 0.023 | 0.028 |
+| Post-ranking (cap) | 0.024 | 0.041 | 0.054 | 0.013 | 0.025 | 0.037 |
+| **Orchestrator total** | **7.366** | **10.037** | **11.189** | **6.614** | **9.284** | **10.646** |
+| **Whole HTTP request** | **9.479** | **14.104** | **19.633** | **8.891** | **12.066** | **14.674** |
 
-Stage percentiles do not add up to the total's percentile, because each one
-comes from its own distribution.
+A retrieval stage now runs from the moment the source is submitted until it
+finishes, so the three retrieval rows overlap in time rather than adding up.
+Stage percentiles do not add up to the total's percentile in any case,
+because each one comes from its own distribution.
+
+**Concurrency bought nothing at this size.** Before defect 22, the sources
+ran one after another (commit `13316c6`, the same conditions):
+
+| | Sequential (`13316c6`) p50 / p95 / p99 ms | Concurrent (`d789f58`) p50 / p95 / p99 ms |
+|---|---:|---:|
+| Orchestrator total, 3 policies | 6.729 / 10.291 / 12.463 | 7.366 / 10.037 / 11.189 |
+| Whole HTTP request, 3 policies | 9.769 / 15.116 / 22.286 | 9.479 / 14.104 / 19.633 |
+
+The median is about 0.6 ms worse and the tail slightly better, which is
+within what one run per condition can resolve. Each source now pays for a
+handoff to a virtual thread: `BPR` and `POPULARITY` roughly doubled, from
+0.18 to 0.41 ms and from 0.35 to 0.71 ms at the median. `VISUAL` still
+decides the retrieval time. An earlier version of this file predicted that
+concurrency would help; that prediction was wrong. The concurrency is kept
+because it is what makes the time limits possible: a source can only be
+abandoned if it runs on a thread the request is not waiting inside.
+
+**The time limits.** The slowest single retrieval in 2,000 requests took
+10.1 ms (`VISUAL`), against the limit of 140 ms, so no source came near it.
+The harness does not count failed sources, but a timed-out source would
+show a retrieval time of about 140 ms, and none came close.
 
 **Against the target.** With policies enabled, the whole request's p95 is
-15.1 ms, about 3% of the 500 ms budget. The sources run one after another,
-not concurrently. At this catalogue size, running them concurrently would save
-under 1 ms.
+14.1 ms, about 3% of the 500 ms budget.
 
 **The policy engine's cost.** The two policy stages, measured directly, take
-0.047 ms together at the median with three policies, against 0.021 ms with
-none: 0.026 ms of difference. Summing the two stages' p95 figures gives a
-difference of about 0.04 ms; summed percentiles are only indicative. The request-level differences are
-larger: 0.1 ms in the orchestrator and 1.3 ms over HTTP at p50. The policy
-stages cannot account for them, since they differ by hundredths of a
-millisecond. These figures come from one run per condition, so how much a
-repeat run varies is not measured, and those differences are read as noise
-rather than as the engine's cost. The finding is that the engine costs
-hundredths of a millisecond per request with three policies. A larger policy
-set was not measured.
+0.054 ms together at the median with three policies, against 0.022 ms with
+none: 0.032 ms of difference. The request-level differences are larger, at
+0.75 ms in the orchestrator and 0.59 ms over HTTP at the median, and the
+context stage alone differs by 0.39 ms although it does the same work in both
+runs. With one run per condition those differences are read as noise, not
+as the engine's cost. The finding is that three policies cost hundredths of
+a millisecond per request. A larger policy set was not measured.
 
-**`VISUAL` against increment 4.** The 2.29 ms in increment 4 was the
-scan alone. This figure, 2.92 ms at the median, also includes reading the
-profile vector and building the result list. The two measurements are
+**`VISUAL` against increment 4.** The 2.29 ms in increment 4 was the scan
+alone. This figure, 3.16 ms at the median, also includes reading the profile
+vector, building the result list and the thread handoff. The two are
 consistent.
 
 ## 3. Scheduler job run times
@@ -173,4 +195,4 @@ anything.
 
 - **A larger explanation model.** The explanation measurement in section 4 covers `qwen2.5:3b` only. `qwen2.5:7b`, the earlier default, will not be measured: the 3b was already installed, and the author judged the 7b download not worth the time. So there will be no comparison showing whether a stronger model trips the validator less often, and the validator's sensitivity will be shown on one model only.
 - **Concurrent load.** Every latency figure is one request at a time. The project runs on one machine for one demonstrator, and CLAUDE.md section 8 rules out multiple instances. Throughput under concurrent users was not measured and is not claimed.
-- **Per-source timeouts.** The orchestrator calls its sources in process, so no source timeout triggered and none was measured. CLAUDE.md section 1 records why there is no network boundary.
+- **Per-source timeouts.** The limits (140 ms per source, 150 ms in all; orchestrator design section 5.0) were derived from the retrieval maxima in section 2. How often they trigger under real conditions has not been measured: in the 1,000 measured requests, no source came near them.
