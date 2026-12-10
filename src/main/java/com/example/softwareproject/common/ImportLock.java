@@ -11,6 +11,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * rather than queueing behind the first. The lock is released when the
  * transaction ends, however it ends.
  *
+ * For the customer import that is the history phase only. Its profile phase
+ * runs afterwards in one transaction per customer, unguarded, so a second
+ * import may start while the first is still writing profiles. That is
+ * harmless, because each of those writes is a rebuild from committed history
+ * under the customer lock, but nothing should rely on this lock for it.
+ *
  * The guard is in the operation, not only in the scheduler: the HTTP import
  * calls the importer directly, outside the one-active-run index, which stays
  * as well. It also ends the second reliance on the demonstration account's

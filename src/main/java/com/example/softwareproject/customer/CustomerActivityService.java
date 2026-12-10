@@ -3,6 +3,8 @@ package com.example.softwareproject.customer;
 import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +32,7 @@ import java.util.UUID;
 @Service
 public class CustomerActivityService {
 
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CustomerActivityService.class);
+    private static final Logger log = LoggerFactory.getLogger(CustomerActivityService.class);
 
     private final CustomerRepository customers;
     private final InteractionRepository interactions;

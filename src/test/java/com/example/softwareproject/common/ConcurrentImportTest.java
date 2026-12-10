@@ -86,6 +86,40 @@ class ConcurrentImportTest extends AbstractIntegrationTest {
         refusedWhileHeld("CATALOGUE_IMPORT", "/api/admin/catalog/import", adminToken());
     }
 
+    @Test
+    @DisplayName("The import lock is held until the transaction ends, not released at once")
+    void lockLastsTheTransaction() throws Exception {
+        CountDownLatch taken = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread importing = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            ImportLock.acquireOrRefuse(jdbc, "CATALOGUE_IMPORT");
+            taken.countDown();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        importing.start();
+        try {
+            assertTrue(taken.await(10, TimeUnit.SECONDS));
+            // From another connection: still held after the statement that took it.
+            assertTrue(heldBySomeoneElse("CATALOGUE_IMPORT"));
+        } finally {
+            release.countDown();
+            importing.join(10_000);
+        }
+        assertTrue(!heldBySomeoneElse("CATALOGUE_IMPORT"), "not released when the transaction ended");
+    }
+
+    private boolean heldBySomeoneElse(String importType) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM pg_locks
+                                WHERE locktype = 'advisory' AND granted
+                                  AND objid = hashtext(?)::oid)
+                """, Boolean.class, importType));
+    }
+
     private void refusedWhileHeld(String importType, String endpoint, String token) throws Exception {
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

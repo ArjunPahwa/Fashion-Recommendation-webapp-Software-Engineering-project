@@ -46,6 +46,11 @@ public class JobTimers {
         this.taskScheduler = taskScheduler;
         this.scheduler = scheduler;
         this.enabled = enabled;
+        if (!enabled) {
+            // Otherwise a saved schedule would be accepted and never fire,
+            // with nothing saying why.
+            log.info("Cron timers are disabled; saved schedules will not fire");
+        }
     }
 
     public synchronized void register(JobDefinition definition) {

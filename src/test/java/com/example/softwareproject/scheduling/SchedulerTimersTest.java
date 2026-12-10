@@ -20,8 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * (app.scheduler.timers-enabled=false, defect 34), so this is the only place
  * that registering a schedule is tested at all.
  *
- * The timers are cleared after each test, so that this class's application
+ * The timers are cancelled after each test, so that this class's application
  * context, which Spring caches, has no timer left to fire during a later test.
+ * The database is left as the migrations seed it, not cleared.
  * The schedules registered here are the seeded 03:00 UTC one and the first of
  * January, so none falls inside a test in any case.
  */
@@ -47,8 +48,12 @@ class SchedulerTimersTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void seeded() throws Exception {
-        // The state the migrations leave: V5's seed, then V10.
         jdbc.update("DELETE FROM job_run");
+        restoreSeed();
+    }
+
+    /** The state the migrations leave: V5's seed, then V10. */
+    private void restoreSeed() throws Exception {
         jdbc.update("""
                 UPDATE job_definition SET enabled = false, cron_expression = NULL, version = 0
                  WHERE name IN ('CATALOGUE_IMPORT', 'CUSTOMER_IMPORT', 'PROFILE_RECONCILIATION')
@@ -57,9 +62,13 @@ class SchedulerTimersTest extends AbstractIntegrationTest {
     }
 
     @AfterEach
-    void clearTimers() {
-        jdbc.update("UPDATE job_definition SET enabled = false, cron_expression = NULL");
-        store.definitions().forEach(timers::register);
+    void cancelTimers() throws Exception {
+        restoreSeed();
+        // Registering a disabled copy cancels a timer without touching the row.
+        store.definitions().forEach(definition -> timers.register(new JobDefinition(
+                definition.name(), null, false, definition.dependsOn(), definition.maxAttempts(),
+                definition.backoffSeconds(), definition.maxDurationMs(), definition.lastSucceededAt(),
+                definition.version())));
     }
 
     @Test

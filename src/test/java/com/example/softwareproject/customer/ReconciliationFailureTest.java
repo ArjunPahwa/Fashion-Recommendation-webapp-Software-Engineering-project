@@ -106,6 +106,8 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("The run is recorded FAILED, naming the customers that failed (defect 35)")
     void runRecordNamesTheFailures() {
+        Map<String, Object> was = jdbc.queryForMap(
+                "SELECT enabled, max_attempts FROM job_definition WHERE name = 'PROFILE_RECONCILIATION'");
         jdbc.update("UPDATE job_definition SET enabled = true, max_attempts = 1 WHERE name = 'PROFILE_RECONCILIATION'");
         try {
             scheduler.trigger("PROFILE_RECONCILIATION", TriggerType.MANUAL, "test");
@@ -119,7 +121,9 @@ class ReconciliationFailureTest extends AbstractIntegrationTest {
                     "the run record does not name the failed customer: " + run);
             assertTrue(reconciledRecently(after));
         } finally {
-            jdbc.update("UPDATE job_definition SET enabled = false, max_attempts = 3 WHERE name = 'PROFILE_RECONCILIATION'");
+            // Restore what was there, rather than a value of this test's own.
+            jdbc.update("UPDATE job_definition SET enabled = ?, max_attempts = ? WHERE name = 'PROFILE_RECONCILIATION'",
+                    was.get("enabled"), was.get("max_attempts"));
         }
     }
 
