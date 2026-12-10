@@ -21,9 +21,10 @@ class ExplanationConfiguration {
     OllamaExplanationModel ollamaExplanationModel(
             @Value("${app.ollama.url}") String url,
             @Value("${app.ollama.model}") String model,
+            @Value("${app.ollama.seed}") int seed,
             @Value("${app.ollama.connect-timeout-ms}") long connectTimeoutMs,
             @Value("${app.ollama.read-timeout-ms}") long readTimeoutMs) {
-        return new OllamaExplanationModel(url, model, 42,
+        return new OllamaExplanationModel(url, model, seed,
                 Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs));
     }
 
