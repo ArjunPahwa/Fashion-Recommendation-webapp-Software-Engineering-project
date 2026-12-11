@@ -40,6 +40,16 @@ Step 1 regenerated `data/artifacts/products.jsonl` with
 the same ids in the same order, every other field unchanged, and
 `product_vectors.bin` byte-identical (`cmp`).
 
+## Also in this pull request
+
+- **The increment 8 restyle and dark mode** (`74de209`, `50680c4`, `8113ee5`).
+  They were pushed to `increment/08-frontend-coverage` after PR #9 had
+  merged, so they never reached `main`. Merged in here at the author's
+  request (`43fad13`).
+- **Dark is the default theme**, by the author's decision, replacing
+  "follow the system". System, Light and Dark remain choices in the header.
+  Failing tests `f0e96f9`, then `7487410`.
+
 ## The author's decisions
 
 - **Imported customers' `shopping_for` is left null.** The dataset does not
@@ -108,7 +118,7 @@ For the author to confirm or reverse.
 ## Verification
 
 - Java suite: 482 tests, all passing (447 at the close of increment 8; 476 before the defect 51 and 52 fixes).
-- Frontend suite: 82 tests (75 at the close of increment 8).
+- Frontend suite: 88 tests (75 in `main` at the close of increment 8; 6 more came with dark mode).
 - Script tests: 6, `PYTHONDONTWRITEBYTECODE=1 ~/Desktop/Course/HnM/.venv/bin/python
   -m unittest scripts/test_build_fixtures.py`. Not in CI (decision 3).
 - `RecommendationApiTest.seededMenswearPolicy` applies V12's own SQL, as
@@ -180,9 +190,6 @@ Process notes from the review:
 - Browser click-through of registration, Preferences, the Catalogue filter, and
   enabling the two Menswear policies. *Author.*
 - Defects 53 and 54, open.
-- Restyle and dark mode (`74de209`, `50680c4`, `8113ee5`) were pushed to
-  `increment/08-frontend-coverage` after PR #9 merged, so they are not in
-  `main` or on this branch.
 - §3a as a recorded deviation from the proposal, queued 2026-12-10.
 
 ## What I would do differently
