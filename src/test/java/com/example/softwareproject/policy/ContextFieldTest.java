@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,8 +55,11 @@ class ContextFieldTest {
     @Test
     @DisplayName("The registry carries every field the specification lists")
     void registryMatchesTheSpecification() {
-        assertEquals(18, ConditionField.values().length,
-                "policy-engine.md section 3.2 lists 18 fields");
+        assertEquals(21, ConditionField.values().length,
+                "policy-engine.md section 3.2 lists 18 fields, and increment 9 adds three");
+        assertTrue(List.of(ConditionField.values()).contains(ConditionField.USER_SHOPPING_FOR));
+        assertTrue(List.of(ConditionField.values()).contains(ConditionField.USER_AGE));
+        assertTrue(List.of(ConditionField.values()).contains(ConditionField.PRODUCT_INDEX_GROUP));
         assertTrue(List.of(ConditionField.values()).contains(ConditionField.CONTEXT_SEASON));
         assertTrue(List.of(ConditionField.values()).contains(ConditionField.CONTEXT_REQUEST_TYPE));
         assertTrue(List.of(ConditionField.values()).contains(ConditionField.USER_PREFERRED_COLOUR));
@@ -182,5 +186,85 @@ class ContextFieldTest {
 
         assertEquals(1, result.ranked().size());
         assertEquals(0.0, result.ranked().get(0).adjustment());
+    }
+
+    // ----------------------------------------- shopping-for and age (increment 9)
+
+    private static EvaluationContext shopper(String shoppingFor, Integer age) {
+        return new EvaluationContext(
+                new EvaluationContext.User(3, null, null, false, null, null, shoppingFor, age),
+                new EvaluationContext.Request(
+                        EvaluationContext.Season.WINTER, EvaluationContext.RequestType.HOMEPAGE));
+    }
+
+    private static Candidate product(String id, String indexGroup) {
+        return new Candidate(id,
+                new Candidate.Product("Trousers", "Garment Lower body", "Black",
+                        "Trouser", indexGroup, true, false, false),
+                List.of(new Candidate.SourceHit(Candidate.Source.POPULARITY, 1, 0.9)),
+                0.5);
+    }
+
+    /** The rule increment 9 seeds: a Menswear shopper sees only Menswear. */
+    private static Policy menswearOnly() {
+        return new Policy("menswear-only", "Menswear shoppers see Menswear",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.USER_SHOPPING_FOR,
+                                Condition.Operator.EQ, "Menswear"),
+                        new Condition(ConditionField.PRODUCT_INDEX_GROUP,
+                                Condition.Operator.NEQ, "Menswear")),
+                PolicyAction.exclude());
+    }
+
+    private Set<String> kept(EvaluationContext context, Candidate... candidates) {
+        return Set.copyOf(evaluator.evaluate(List.of(candidates), List.of(menswearOnly()), context)
+                .rankedProductIds());
+    }
+
+    @Test
+    @DisplayName("A Menswear shopper's Ladieswear candidate is excluded, and Menswear is kept")
+    void menswearShopperSeesMenswear() {
+        assertEquals(Set.of("men"), kept(shopper("Menswear", null),
+                product("men", "Menswear"), product("ladies", "Ladieswear")));
+    }
+
+    @Test
+    @DisplayName("The same rule leaves a Ladieswear shopper's candidates alone")
+    void otherShoppersAreUnaffected() {
+        assertEquals(Set.of("men", "ladies"), kept(shopper("Ladieswear", null),
+                product("men", "Menswear"), product("ladies", "Ladieswear")));
+    }
+
+    @Test
+    @DisplayName("A customer who has not said what they shop for is unaffected")
+    void silentCustomerIsUnaffected() {
+        assertEquals(Set.of("men", "ladies"), kept(shopper(null, null),
+                product("men", "Menswear"), product("ladies", "Ladieswear")));
+    }
+
+    @Test
+    @DisplayName("A product whose index group is unknown is not excluded: unknown is not a mismatch")
+    void unknownIndexGroupIsKept() {
+        // The engine evaluates a condition on null as false (V3), so NEQ on an
+        // absent index group does not fire. Every imported product has one.
+        assertEquals(Set.of("unknown"), kept(shopper("Menswear", null), product("unknown", null)));
+    }
+
+    @Test
+    @DisplayName("Age is readable by a policy, and an unstated age matches nothing")
+    void ageIsReadable() {
+        Policy youngerBoost = new Policy("under-25", "Boost for under 25",
+                Policy.Scope.CANDIDATE, Policy.Type.SOFT, 100, true,
+                ConditionGroup.all(new Condition(ConditionField.USER_AGE,
+                        Condition.Operator.LT, 25)),
+                PolicyAction.boost(0.2));
+
+        assertEquals(1, evaluator.evaluate(List.of(product("p", "Sport")), List.of(youngerBoost),
+                shopper(null, 22)).applications().size());
+        assertTrue(evaluator.evaluate(List.of(product("p", "Sport")), List.of(youngerBoost),
+                shopper(null, 40)).applications().isEmpty());
+        assertTrue(evaluator.evaluate(List.of(product("p", "Sport")), List.of(youngerBoost),
+                shopper(null, null)).applications().isEmpty());
     }
 }

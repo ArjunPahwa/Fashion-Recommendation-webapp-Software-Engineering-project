@@ -14,12 +14,22 @@ public record EvaluationContext(User user, Request request) {
             String topProductGroup,
             boolean isNew,
             String preferredColour,
-            String preferredProductGroup) {
+            String preferredProductGroup,
+            String shoppingFor,
+            Integer age) {
 
         /** A customer who has stated no preferences. */
         public User(int interactionCount, Integer daysSinceLastPurchase,
                     String topProductGroup, boolean isNew) {
             this(interactionCount, daysSinceLastPurchase, topProductGroup, isNew, null, null);
+        }
+
+        /** A customer who has not said what they shop for, or their age. */
+        public User(int interactionCount, Integer daysSinceLastPurchase,
+                    String topProductGroup, boolean isNew,
+                    String preferredColour, String preferredProductGroup) {
+            this(interactionCount, daysSinceLastPurchase, topProductGroup, isNew,
+                    preferredColour, preferredProductGroup, null, null);
         }
     }
 

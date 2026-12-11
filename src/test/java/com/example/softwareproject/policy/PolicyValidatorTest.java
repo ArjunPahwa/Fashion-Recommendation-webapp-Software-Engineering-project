@@ -263,6 +263,30 @@ class PolicyValidatorTest {
     }
 
     @Test
+    @DisplayName("A pre-retrieval policy may not reference a product's index group")
+    void preRetrievalReferencingIndexGroupIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "pre-index-group", Policy.Scope.PRE_RETRIEVAL, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.EQ, "Menswear")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.field.scopeIncompatible"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("Age is a number: comparing it with text is rejected")
+    void ageComparedWithTextIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "age-text", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.USER_AGE, Condition.Operator.LT, "thirty")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.value.type"), result.codes().toString());
+    }
+
+    @Test
     @DisplayName("A pre-retrieval policy may not reference candidate attributes")
     void preRetrievalReferencingCandidateIsRejected() {
         ValidationResult result = validator.validate(policy(

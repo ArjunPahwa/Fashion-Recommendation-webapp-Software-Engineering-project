@@ -142,6 +142,23 @@ class PolicyDefinitionCodecTest {
         assertEquals(PolicyAction.boost(0.20), result.definition().then());
     }
 
+    @Test
+    @DisplayName("The increment 9 fields are read by their wire names")
+    void shoppingForFieldsAreRead() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                {"when":{"all":[
+                   {"field":"user.shopping_for","op":"EQ","value":"Menswear"},
+                   {"field":"user.age","op":"GTE","value":18},
+                   {"field":"product.index_group","op":"NEQ","value":"Menswear"}]},
+                 "then":{"action":"EXCLUDE"}}
+                """);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(List.of(ConditionField.USER_SHOPPING_FOR, ConditionField.USER_AGE,
+                        ConditionField.PRODUCT_INDEX_GROUP),
+                result.definition().when().conditions().stream().map(Condition::field).toList());
+    }
+
     // ---------------------------------------------------------------- refusals
 
     @Test

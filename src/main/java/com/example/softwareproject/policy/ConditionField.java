@@ -21,6 +21,12 @@ public enum ConditionField {
     USER_PREFERRED_COLOUR("user.preferred_colour", Namespace.USER, FieldType.STRING),
     USER_PREFERRED_PRODUCT_GROUP(
             "user.preferred_product_group", Namespace.USER, FieldType.STRING),
+    // Increment 9. What the customer said they shop for: one of the dataset's
+    // five index groups, compared with product.index_group. Not gender: the
+    // dataset has none, and these groups are accurate to it.
+    USER_SHOPPING_FOR("user.shopping_for", Namespace.USER, FieldType.STRING),
+    // Stated, optional, 16 to 120. Readable by a policy; not a filter.
+    USER_AGE("user.age", Namespace.USER, FieldType.NUMBER),
 
     CONTEXT_SEASON("context.season", Namespace.CONTEXT, FieldType.STRING),
     CONTEXT_REQUEST_TYPE("context.request_type", Namespace.CONTEXT, FieldType.STRING),
@@ -29,6 +35,8 @@ public enum ConditionField {
     PRODUCT_GROUP("product.product_group", Namespace.PRODUCT, FieldType.STRING),
     PRODUCT_COLOUR_GROUP("product.colour_group", Namespace.PRODUCT, FieldType.STRING),
     PRODUCT_DEPARTMENT("product.department", Namespace.PRODUCT, FieldType.STRING),
+    // Ladieswear, Menswear, Divided, Baby/Children or Sport (increment 9).
+    PRODUCT_INDEX_GROUP("product.index_group", Namespace.PRODUCT, FieldType.STRING),
     PRODUCT_AVAILABLE("product.available", Namespace.PRODUCT, FieldType.BOOLEAN),
     PRODUCT_PURCHASED_BY_USER("product.purchased_by_user", Namespace.PRODUCT, FieldType.BOOLEAN),
     PRODUCT_IN_WISHLIST("product.in_wishlist", Namespace.PRODUCT, FieldType.BOOLEAN),

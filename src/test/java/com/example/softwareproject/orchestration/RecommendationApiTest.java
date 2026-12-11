@@ -204,6 +204,45 @@ class RecommendationApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("What a customer shops for reaches the policy engine on a real request")
+    void shoppingForReachesThePolicyEngine() throws Exception {
+        String email = unique("menswear");
+        String token = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        policies.save(new Policy("menswear-only", "Menswear shoppers see Menswear",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.USER_SHOPPING_FOR, Condition.Operator.EQ, "Menswear"),
+                        new Condition(ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NEQ, "Menswear")),
+                PolicyAction.exclude()));
+
+        mockMvc.perform(get("/api/recommendations?limit=" + RecommendationController.MAX_LIMIT)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.products[0].id").value(SECOND))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+    }
+
+    @Test
+    @DisplayName("A customer's age reaches the policy engine on a real request")
+    void ageReachesThePolicyEngine() throws Exception {
+        String email = unique("young");
+        String token = registered(email);
+        jdbc.update("UPDATE customer SET age = 22 WHERE email = ?", email);
+        policies.save(new Policy("under-25-no-ladieswear", "Test rule",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.USER_AGE, Condition.Operator.LT, 25),
+                        new Condition(ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.EQ, "Ladieswear")),
+                PolicyAction.exclude()));
+
+        mockMvc.perform(get("/api/recommendations?limit=" + RecommendationController.MAX_LIMIT)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.products[0].id").value(SECOND));
+    }
+
+    @Test
     @DisplayName("An overridden cap is shown to an admin and hidden from a customer")
     void overriddenCapsAreAdminOnly() throws Exception {
         // Same rule as the attribution rows: a policy that did nothing has to
@@ -348,13 +387,16 @@ class RecommendationApiTest extends AbstractIntegrationTest {
             jdbc.update("""
                     INSERT INTO product (id, name, product_type, product_group,
                                          colour_group, department, detail_description,
-                                         available, purchase_count)
-                    VALUES (?, ?, 'Type', ?, 'Black', 'Dept', 'A product.', true, ?)
+                                         available, purchase_count, index_group)
+                    VALUES (?, ?, 'Type', ?, 'Black', 'Dept', 'A product.', true, ?, ?)
                     """,
                     String.format("%010d", number),
                     "Product " + number,
                     number == PRODUCTS ? "Garment Upper body" : "Garment Lower body",
-                    number);
+                    number,
+                    // The top product is the only Ladieswear one, for the
+                    // shopping-for tests' before and after.
+                    number == PRODUCTS ? "Ladieswear" : "Menswear");
         }
     }
 
@@ -371,7 +413,10 @@ class RecommendationApiTest extends AbstractIntegrationTest {
     }
 
     private String customerToken() throws Exception {
-        String email = unique("customer");
+        return registered(unique("customer"));
+    }
+
+    private String registered(String email) throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
