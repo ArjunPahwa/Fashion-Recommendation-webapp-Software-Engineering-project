@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import Catalogue from '../views/Catalogue.jsx';
 import { activity, ok, product } from './http.js';
 import { signIn } from '../session.js';
@@ -31,5 +32,35 @@ describe('Catalogue', () => {
     render(<Catalogue activity={activity()} />);
 
     expect(await screen.findByRole('status')).toHaveTextContent(/no products|empty/i);
+  });
+
+  it('filters by what the customer shops for, asking the API rather than filtering the page', async () => {
+    signIn({ token: 't', role: 'CUSTOMER' });
+    const fetch = vi.fn().mockImplementation(async (url) => ok({
+      content: [product(url.includes('indexGroup=Menswear') ? '0000000009' : '0000000001',
+        url.includes('indexGroup=Menswear') ? 'Shirt' : 'Top')],
+      totalElements: 1, number: 0, totalPages: 1,
+    }));
+    vi.stubGlobal('fetch', fetch);
+
+    render(<Catalogue activity={activity()} />);
+    expect(await screen.findByText('Top')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/shopping for/i), 'Menswear');
+
+    expect(await screen.findByText('Shirt')).toBeInTheDocument();
+    expect(fetch.mock.calls.at(-1)[0]).toContain('indexGroup=Menswear');
+  });
+
+  it('shows the whole catalogue when no index group is chosen', async () => {
+    signIn({ token: 't', role: 'CUSTOMER' });
+    const fetch = vi.fn().mockResolvedValue(ok({
+      content: [product('0000000001', 'Top')], totalElements: 1, number: 0, totalPages: 1,
+    }));
+    vi.stubGlobal('fetch', fetch);
+
+    render(<Catalogue activity={activity()} />);
+
+    expect(await screen.findByText('Top')).toBeInTheDocument();
+    expect(fetch.mock.calls[0][0]).not.toContain('indexGroup');
   });
 });

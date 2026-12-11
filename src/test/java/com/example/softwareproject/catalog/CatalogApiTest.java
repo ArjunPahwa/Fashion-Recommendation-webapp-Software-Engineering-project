@@ -113,6 +113,25 @@ class CatalogApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("The catalogue can be filtered by index group, which is what a shopper shops for")
+    void catalogueFiltersByIndexGroup() throws Exception {
+        // Increment 9, the author's "make it filterable": a plain filter the
+        // customer chooses, not policy evaluation. The policy's effect is
+        // seen in recommendations.
+        storeProducts(6);
+        jdbc.update("UPDATE product SET index_group = 'Ladieswear'");
+        jdbc.update("UPDATE product SET index_group = 'Menswear' WHERE id IN (?, ?, ?)",
+                "0000000003", "0000000005", "0000000006");
+
+        mockMvc.perform(get("/api/products?indexGroup=Menswear")
+                        .header("Authorization", "Bearer " + customerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.content[0].id").value("0000000003"))
+                .andExpect(jsonPath("$.content[0].indexGroup").value("Menswear"));
+    }
+
+    @Test
     @DisplayName("One product comes back with its description")
     void oneProductIsReturned() throws Exception {
         storeProducts(1);
