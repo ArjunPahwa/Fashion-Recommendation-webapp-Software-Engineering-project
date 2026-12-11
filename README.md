@@ -110,15 +110,21 @@ Do this either through `POST /api/admin/catalog/import` and
 `POST /api/admin/customers/import`, or by triggering the `CATALOGUE_IMPORT`
 and `CUSTOMER_IMPORT` jobs at `/api/admin/jobs`.
 
-A customer creates an account from the sign-in page. The product cards in
+A customer creates an account from the sign-in page and is then shown one
+product from each product group to pick from, so that their first
+recommendations already have a profile behind them. The product cards in
 Recommendations, Catalogue and Wishlist let them like a product and add it to
-or remove it from their wishlist. Preferences records a colour and a product
-group.
+or remove it from their wishlist. A card's picture opens the product's page,
+which records a view. Preferences records a colour and a product group.
 
 **Limitations of the frontend:**
-- **It produces only `LIKE` and `WISHLIST` interactions.** `VIEW` needs a
-  product page and `PURCHASE` a checkout, and there is neither. Imported
-  customers' histories contain all four kinds.
+- **It cannot produce `PURCHASE`.** There is no checkout. `LIKE`, `WISHLIST`
+  and `VIEW` are all recorded; imported customers' histories contain all four
+  kinds.
+- **It does not show explanations yet.** The author has disabled them in the
+  frontend for now: on this machine the model runs on the CPU, and 20
+  explanations were still pending after three minutes. The API
+  (`GET /api/recommendations/explanations`) is unchanged.
 - **Likes are remembered only for the session.** The API records a like but
   has no endpoint that reads likes back. After a reload, a liked product
   offers "Like" again, and liking it again records a second interaction.
@@ -134,7 +140,7 @@ group.
 ```
 
 The Java suite (444 tests) runs against a real PostgreSQL in Testcontainers,
-not H2, and needs no live model. The frontend suite (34 tests) uses Vitest. Each writes
+not H2, and needs no live model. The frontend suite (43 tests) uses Vitest. Each writes
 its full output to `target/`. CI runs the Java suite on every push; the
 frontend suite is run locally.
 
