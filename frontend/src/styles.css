@@ -6,6 +6,11 @@
  * for headings, pill-shaped controls, and the photographs given the room.
  * Every colour and radius is a custom property below, so a change of mind
  * is a change of one line.
+ *
+ * Dark mode is the same properties with other values, under
+ * [data-theme="dark"]. theme.js sets that attribute from the system setting
+ * or the choice in the header. Nothing below the two palettes names a
+ * colour of its own.
  */
 
 :root {
@@ -41,7 +46,53 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
+  --on-ink: #ffffff;
+  --header-bg: rgba(246, 243, 239, 0.82);
+  --badge-bg: rgba(255, 255, 255, 0.9);
+  --table-head: #faf8f5;
+  --row-hover: #fbfaf8;
+  --field-sunken: #fbfaf8;
+  --shimmer: #f8f6f3;
+
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --ink: #f2ede7;
+  --ink-soft: #d8d0c7;
+  --muted: #9d958c;
+  --line: #2f2b28;
+  --line-strong: #423c37;
+  --surface: #1d1b19;
+  --page: #131211;
+  --sunken: #282522;
+
+  --accent: #e5845a;
+  --accent-soft: rgba(229, 132, 90, 0.16);
+  --focus: rgba(229, 132, 90, 0.45);
+
+  --warn-bg: #2b2315;
+  --warn-ink: #f2c66b;
+  --warn-edge: #b98b2c;
+  --error-bg: #2e1816;
+  --error-ink: #f4a49c;
+  --error-edge: #d15a51;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.55);
+
+  --on-ink: #1d1b19;
+  --header-bg: rgba(19, 18, 17, 0.8);
+  --badge-bg: rgba(29, 27, 25, 0.85);
+  --table-head: #221f1d;
+  --row-hover: #24211e;
+  --field-sunken: #171614;
+  --shimmer: #34302c;
+
+  color-scheme: dark;
 }
 
 /* ------------------------------------------------------------------ base */
@@ -52,6 +103,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
+  transition: background 0.3s var(--ease), color 0.3s var(--ease);
   background: var(--page);
   color: var(--ink);
   font: 15px/1.55 var(--sans);
@@ -84,13 +136,20 @@ header.bar {
   gap: 16px;
   margin: 0 -24px 20px;
   padding: 16px 24px;
-  background: rgba(246, 243, 239, 0.82);
+  background: var(--header-bg);
   backdrop-filter: saturate(160%) blur(14px);
   -webkit-backdrop-filter: saturate(160%) blur(14px);
   border-bottom: 1px solid var(--line);
 }
 
 header.bar h1 { font-size: 24px; margin: 0; letter-spacing: -0.02em; }
+
+header.bar select.theme {
+  padding: 6px 30px 6px 12px;
+  font-size: 13px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
 
 header.bar .who {
   display: flex;
@@ -131,7 +190,7 @@ nav.tabs button:hover { color: var(--ink); background: var(--sunken); }
 
 nav.tabs button[aria-current="page"] {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 /* --------------------------------------------------------------- buttons */
@@ -153,7 +212,7 @@ button.plain {
 button.primary {
   font-weight: 600;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border: 1px solid var(--ink);
   padding: 10px 20px;
   box-shadow: var(--shadow-sm);
@@ -286,7 +345,7 @@ label { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
   margin: 0;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--badge-bg);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   color: var(--ink);
@@ -332,7 +391,7 @@ label { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
 }
 
 .thumb.loading {
-  background: linear-gradient(100deg, var(--sunken) 30%, #f8f6f3 50%, var(--sunken) 70%);
+  background: linear-gradient(100deg, var(--sunken) 30%, var(--shimmer) 50%, var(--sunken) 70%);
   background-size: 300% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -403,7 +462,7 @@ form.editor > div:last-child { grid-column: 1 / -1; }
 form.editor h2 { margin: 0; font-size: 22px; }
 form.editor label { display: grid; gap: 6px; }
 form.editor label.inline { display: flex; gap: 10px; align-items: center; align-self: end; padding-bottom: 10px; }
-form.editor textarea { font-family: var(--mono); font-size: 13px; background: #fbfaf8; }
+form.editor textarea { font-family: var(--mono); font-size: 13px; background: var(--field-sunken); }
 form.editor [role="alert"] { margin: 0; }
 
 /* -------------------------------------------------------------- tables */
@@ -429,10 +488,10 @@ table.policies td {
 
 table.policies tbody tr:last-child td { border-bottom: 0; }
 table.policies tbody tr { transition: background 0.15s var(--ease); }
-table.policies tbody tr:hover { background: #fbfaf8; }
+table.policies tbody tr:hover { background: var(--row-hover); }
 
 table.policies th {
-  background: #faf8f5;
+  background: var(--table-head);
   color: var(--muted);
   font-weight: 600;
   font-size: 11px;

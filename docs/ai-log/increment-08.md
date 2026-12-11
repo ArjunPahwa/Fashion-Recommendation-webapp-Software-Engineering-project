@@ -381,6 +381,35 @@ Wishlist, Preferences and sign-in. The Jobs and Policies screens were not
 seen, because they need an administrator sign-in; they are left for the
 author's click-through. Frontend 75 tests, 0 failures; the build compiles.
 
+## Dark mode
+
+At the author's request. The author chose how it is switched on: it follows
+the system setting by default, and the header has a Light, Dark or System
+choice that is remembered on the device.
+
+`theme.js` resolves the choice and writes `data-theme` on `<html>`. While
+the choice is System it keeps following the system's setting as it
+changes. The stylesheet has two palettes of the same custom properties, and
+nothing outside them names a colour: the restyle's few hard-coded colours
+became properties.
+
+Failing tests first: `50680c4` (6 failing), then the implementation.
+
+**Assistant decisions, for the author to confirm:**
+
+1. The choice is stored in `localStorage`, unlike the token, which is in
+   `sessionStorage`. A theme is a preference of the device, not of a
+   sign-in, and there is nothing in it to protect.
+2. An unknown stored value falls back to System. A browser that cannot
+   report a preference gets light.
+3. The choice is a drop-down beside "Signed in as", so it appears only once
+   signed in. The sign-in page still follows the system.
+
+**Checked in the browser:** dark on Recommendations, the product page and
+Preferences. Dark is kept across a reload. Set back to System, the page
+followed the pane's dark setting. Frontend 81 tests, 0 failures; the build
+compiles.
+
 ## Still open
 
 - Phase 3 clicked through in the browser as administrator, by the author.

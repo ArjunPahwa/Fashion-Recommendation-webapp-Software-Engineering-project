@@ -144,7 +144,7 @@ which records a view. Preferences records a colour and a product group.
 ```
 
 The Java suite (447 tests) runs against a real PostgreSQL in Testcontainers,
-not H2, and needs no live model. The frontend suite (75 tests) uses Vitest. Each writes
+not H2, and needs no live model. The frontend suite (81 tests) uses Vitest. Each writes
 its full output to `target/`. CI runs both on every push, as separate jobs,
 and also checks that the frontend builds.
 
