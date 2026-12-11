@@ -43,6 +43,12 @@ public class Customer {
     @Column(name = "preferred_product_group")
     private String preferredProductGroup;
 
+    /** Stated by the customer (V11); null for every imported customer. */
+    @Column(name = "shopping_for")
+    private String shoppingFor;
+
+    private Integer age;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -85,22 +91,33 @@ public class Customer {
         return preferredProductGroup;
     }
 
+    /** One of the five index groups, or null if the customer has not said. */
+    public String getShoppingFor() {
+        return shoppingFor;
+    }
+
+    /** Null if the customer has not said. */
+    public Integer getAge() {
+        return age;
+    }
+
     /**
      * Blank becomes null rather than an empty string. The two are not the
      * same to the policy engine: a condition on null is false, a condition on
      * "" could match.
      */
-    public String getShoppingFor() {
-        return null;
-    }
-
-    public Integer getAge() {
-        return null;
-    }
-
     void statePreferences(String preferredColour, String preferredProductGroup) {
         this.preferredColour = blankToNull(preferredColour);
         this.preferredProductGroup = blankToNull(preferredProductGroup);
+    }
+
+    void stateShoppingFor(String shoppingFor) {
+        this.shoppingFor = shoppingFor;
+    }
+
+    /** The customer's age as stated, or as the dataset records it on import. */
+    void recordAge(Integer age) {
+        this.age = age;
     }
 
     private static String blankToNull(String value) {

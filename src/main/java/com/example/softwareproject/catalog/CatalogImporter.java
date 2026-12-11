@@ -80,6 +80,7 @@ public class CatalogImporter {
             product.setProductGroup(text(row, "product_group"));
             product.setColourGroup(text(row, "colour_group"));
             product.setDepartment(text(row, "department"));
+            product.setIndexGroup(text(row, "index_group"));
             product.setDetailDescription(text(row, "detail_description"));
             product.setPurchaseCount(number(row, "purchase_count"));
             products.add(product);
