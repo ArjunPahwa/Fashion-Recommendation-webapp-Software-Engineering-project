@@ -42,8 +42,8 @@ public class PolicyAdminController {
     }
 
     @GetMapping("/{id}")
-    public PolicyResponse get(@PathVariable String id) {
-        return PolicyResponse.from(store.findOne(id));
+    public PolicyDetailResponse get(@PathVariable String id) {
+        return PolicyDetailResponse.from(store.findOne(id));
     }
 
     @PostMapping
