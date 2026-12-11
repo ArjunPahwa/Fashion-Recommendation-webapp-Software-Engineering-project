@@ -13,13 +13,20 @@ section 6); data/ is gitignored, and this script is the reproduction recipe
 that takes its place in the repository.
 
 Usage:
-    python3 scripts/build_fixtures.py [RAW_DIR] [OUT_DIR]
+    python3 scripts/build_fixtures.py [--catalogue-only] [RAW_DIR] [OUT_DIR]
+
+--catalogue-only rewrites products.jsonl and product_vectors.bin alone, taking
+purchase counts from the popularity.csv a previous full build wrote. It is for
+adding a catalogue column without re-streaming 3.5 GB of transactions, and
+without re-running the date rebase, which would move every imported
+interaction to a new "today".
 
 Defaults:
     RAW_DIR  ~/Desktop/Course/HnM/data/raw
     OUT_DIR  <repository>/data/artifacts
 """
 
+import csv
 import json
 import sys
 from collections import Counter
@@ -61,7 +68,7 @@ TRANSACTION_COLUMNS = ["t_dat", "customer_id", "article_id"]
 CUSTOMER_COLUMNS = ["customer_id", "age", "club_member_status"]
 ARTICLE_COLUMNS = ["article_id", "prod_name", "product_type_name",
                    "product_group_name", "colour_group_name", "department_name",
-                   "detail_desc"]
+                   "index_group_name", "detail_desc"]
 
 EMBEDDING_DIMENSIONS = 768
 
@@ -81,6 +88,32 @@ def check_columns(path: Path, required: list[str]) -> None:
     missing = [column for column in required if column not in header.columns]
     if missing:
         fail(f"{path.name} is missing {missing}; it has {list(header.columns)}")
+
+
+def read_popularity(path: Path) -> Counter:
+    """Purchase counts as a previous full build wrote them to popularity.csv."""
+    with open(path, newline="") as handle:
+        return Counter({row["article_id"]: int(row["purchase_count"])
+                        for row in csv.DictReader(handle)})
+
+
+def check_selection_unchanged(previous: Path, article_ids: set) -> None:
+    """Stop if the catalogue would hold different products from last time.
+
+    The product images are matched to today's 4,982 articles. A change to the
+    selection would leave products without photographs and photographs
+    without products, silently. Adding a column must never do that, so the
+    build refuses to overwrite a catalogue whose ids would differ. A first
+    build has nothing to compare with.
+    """
+    if not previous.exists():
+        return
+    with open(previous) as handle:
+        before = {json.loads(line)["id"] for line in handle if line.strip()}
+    if before != article_ids:
+        fail(f"the catalogue selection would change: {len(before - article_ids)} "
+             f"products dropped and {len(article_ids - before)} added against "
+             f"{previous}. The images match the current selection; refusing.")
 
 
 def read_bpr_customers(bpr_path):
@@ -167,6 +200,9 @@ def write_catalogue(articles_path, article_ids, popularity, embedding_ids,
         "product_group_name": "product_group",
         "colour_group_name": "colour_group",
         "department_name": "department",
+        # Ladieswear, Menswear, Divided, Baby/Children or Sport. The dataset's
+        # own answer to "who is this for?", read by the shopping-for policies.
+        "index_group_name": "index_group",
         "detail_desc": "detail_description",
     })
     frame["purchase_count"] = frame["article_id"].map(
@@ -201,11 +237,48 @@ def write_catalogue(articles_path, article_ids, popularity, embedding_ids,
           f"vector norms {norms.min():.4f}-{norms.max():.4f}")
 
 
+def read_embeddings(path: Path):
+    """The ids in the embedding artifact decide the catalogue.
+
+    Every id is a zero-padded 10-character string: read as an integer,
+    '0108775015' becomes 108775015 and nothing matches. dtype=str everywhere
+    is not defensive habit, it is the difference between working and silently
+    empty.
+    """
+    embedding_file = np.load(path, allow_pickle=False)
+    embedding_ids = embedding_file["article_ids"].tolist()
+    article_ids = set(embedding_ids)
+    print(f"catalogue: {len(article_ids):,} articles with embeddings")
+    return embedding_ids, embedding_file["embeddings"], article_ids
+
+
+def build_catalogue_only(raw_dir: Path, out_dir: Path) -> None:
+    articles = raw_dir / "articles.csv"
+    embeddings = out_dir / "vit_b16_embeddings.npz"
+    popularity_path = out_dir / "popularity.csv"
+    for path in (articles, embeddings, popularity_path):
+        if not path.exists():
+            fail(f"{path} not found; a catalogue-only build needs a previous full build")
+    check_columns(articles, ARTICLE_COLUMNS)
+
+    embedding_ids, embedding_vectors, article_ids = read_embeddings(embeddings)
+    check_selection_unchanged(out_dir / "products.jsonl", article_ids)
+    write_catalogue(articles, article_ids, read_popularity(popularity_path),
+                    embedding_ids, embedding_vectors, out_dir)
+    print(f"\ncatalogue only, written to {out_dir}")
+
+
 def main() -> None:
-    raw_dir = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 \
+    arguments = [argument for argument in sys.argv[1:] if argument != "--catalogue-only"]
+    catalogue_only = len(arguments) != len(sys.argv) - 1
+    raw_dir = Path(arguments[0]).expanduser() if len(arguments) > 0 \
         else Path.home() / "Desktop/Course/HnM/data/raw"
-    out_dir = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 \
+    out_dir = Path(arguments[1]).expanduser() if len(arguments) > 1 \
         else Path(__file__).resolve().parent.parent / "data/artifacts"
+
+    if catalogue_only:
+        build_catalogue_only(raw_dir, out_dir)
+        return
 
     transactions = raw_dir / "transactions_train.csv"
     customers = raw_dir / "customers.csv"
@@ -224,15 +297,8 @@ def main() -> None:
     check_columns(articles, ARTICLE_COLUMNS)
     check_columns(bpr, BPR_COLUMNS)
 
-    # The ids in the embedding artifact decide the catalogue. Every id is a
-    # zero-padded 10-character string: read as an integer, '0108775015' becomes
-    # 108775015 and nothing matches. dtype=str everywhere below is not
-    # defensive habit, it is the difference between working and silently empty.
-    embedding_file = np.load(embeddings, allow_pickle=False)
-    embedding_ids = embedding_file["article_ids"].tolist()
-    embedding_vectors = embedding_file["embeddings"]
-    article_ids = set(embedding_ids)
-    print(f"catalogue: {len(article_ids):,} articles with embeddings")
+    embedding_ids, embedding_vectors, article_ids = read_embeddings(embeddings)
+    check_selection_unchanged(out_dir / "products.jsonl", article_ids)
 
     # ---- pass 1: popularity, and how much history each customer has ---------
 
