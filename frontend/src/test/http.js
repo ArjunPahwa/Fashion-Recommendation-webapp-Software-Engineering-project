@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+
 // Fake fetch responses.
 //
 // text() rather than json(), because api.js reads the body as text and only
@@ -48,4 +50,24 @@ export function product(id, name, group = 'Garment Upper body') {
     available: true,
     purchaseCount: 10,
   };
+}
+
+export function noContent() {
+  return { ok: true, status: 204, text: async () => '' };
+}
+
+/**
+ * A fetch fake that answers by method and path, so a test of a whole screen
+ * can serve the several endpoints it calls. Unknown requests fail loudly
+ * rather than returning something plausible.
+ */
+export function routes(table) {
+  return vi.fn(async (path, options = {}) => {
+    const key = `${options.method ?? 'GET'} ${path.split('?')[0]}`;
+    const answer = table[key];
+    if (answer === undefined) {
+      throw new Error(`No fake response for ${key}`);
+    }
+    return typeof answer === 'function' ? answer(options) : answer;
+  });
 }
