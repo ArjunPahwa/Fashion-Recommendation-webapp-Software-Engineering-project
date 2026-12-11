@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -221,6 +222,47 @@ class RecommendationApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products[0].id").value(SECOND))
                 .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+    }
+
+    @Test
+    @DisplayName("The seeded Menswear policy arrives disabled and valid, and enabling it conditions a Menswear shopper")
+    void seededMenswearPolicy() throws Exception {
+        // Increment 9, step 5: the rule is a policy an administrator can see,
+        // switch on and switch off, not code in the orchestrator.
+        applyV12();
+        String admin = adminToken();
+        String email = unique("menswear");
+        String shopper = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        String all = "/api/recommendations?limit=" + RecommendationController.MAX_LIMIT;
+
+        mockMvc.perform(get("/api/admin/policies/menswear-only").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.usable").value(true))
+                .andExpect(jsonPath("$.type").value("HARD"))
+                .andExpect(jsonPath("$.definition.when.all[0].field").value("user.shopping_for"))
+                .andExpect(jsonPath("$.definition.when.all[1].field").value("product.index_group"));
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products[0].id").value(TOP));
+
+        mockMvc.perform(patch("/api/admin/policies/menswear-only/enabled")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"version\":0}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.products[0].id").value(TOP));
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products[0].id").value(SECOND))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+    }
+
+    /** Runs the migration's own SQL, as JobAdminApiTest does for V10. */
+    private void applyV12() throws java.io.IOException {
+        jdbc.execute(java.nio.file.Files.readString(java.nio.file.Path.of(
+                "src/main/resources/db/migration/V12__seed_menswear_policy.sql")));
     }
 
     @Test
