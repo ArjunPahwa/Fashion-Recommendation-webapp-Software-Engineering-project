@@ -50,6 +50,18 @@ the same ids in the same order, every other field unchanged, and
   "follow the system". System, Light and Dark remain choices in the header.
   Failing tests `f0e96f9`, then `7487410`.
 
+- **Recommendations update after an action**, by the author's decision.
+  After a like or a wishlist change on the Recommendations tab, the list is
+  fetched again and swapped in (failing tests `0f2b3e6`, then `fb653d8`). The author
+  chose this over a "your recommendations changed" prompt and over server
+  push, and chose to put it in this pull request rather than a later one.
+  Assistant decisions, for confirmation:
+  - the current list stays visible until the new one arrives;
+  - a failed update keeps it, with a status line;
+  - only the newest request may land, so quick clicks cannot leave an older
+    list showing;
+  - opening a product (a VIEW) does not refresh, because it leaves the tab.
+
 ## The author's decisions
 
 - **Imported customers' `shopping_for` is left null.** The dataset does not
@@ -118,7 +130,7 @@ For the author to confirm or reverse.
 ## Verification
 
 - Java suite: 482 tests, all passing (447 at the close of increment 8; 476 before the defect 51 and 52 fixes).
-- Frontend suite: 88 tests (75 in `main` at the close of increment 8; 6 more came with dark mode).
+- Frontend suite: 93 tests (75 in `main` at the close of increment 8; 6 more came with dark mode).
 - Script tests: 6, `PYTHONDONTWRITEBYTECODE=1 ~/Desktop/Course/HnM/.venv/bin/python
   -m unittest scripts/test_build_fixtures.py`. Not in CI (decision 3).
 - `RecommendationApiTest.seededMenswearPolicy` applies V12's own SQL, as
