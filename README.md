@@ -143,7 +143,7 @@ which records a view. Preferences records a colour and a product group.
 ./scripts/f.sh
 ```
 
-The Java suite (476 tests) runs against a real PostgreSQL in Testcontainers,
+The Java suite (482 tests) runs against a real PostgreSQL in Testcontainers,
 not H2, and needs no live model. The frontend suite (82 tests) uses Vitest. Each writes
 its full output to `target/`. CI runs both on every push, as separate jobs,
 and also checks that the frontend builds.

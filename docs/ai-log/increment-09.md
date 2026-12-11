@@ -33,6 +33,7 @@ Each step went in as two commits, the failing tests first.
 | 4. Registration and preferences collect both; onboarding by shopping-for | `8ed8335` | `df47839` |
 | 5. Seeded policy `menswear-only`, disabled (V12) | `0944a98` | `5a3c527` |
 | 6. Catalogue filter by index group | `fdb3880` | `e220538` |
+| Defects 51 and 52, after the review | `bb5ce0f` | `3c9cb09` |
 
 Step 1 regenerated `data/artifacts/products.jsonl` with
 `build_fixtures.py --catalogue-only`. Checked after the run: 4,982 products,
@@ -90,8 +91,9 @@ For the author to confirm or reverse.
 7. **Onboarding falls back to the whole catalogue** when the shopper's group
    has nothing to show, as with a catalogue imported before V11, whose
    products have no index group. An empty onboarding screen helps nobody.
-8. **The seeded policy**: id `menswear-only`, `CANDIDATE` scope, `HARD`,
-   priority 10, disabled. Disabled by the rule CLAUDE.md §3a gives for seeded
+8. **The seeded policies**: `menswear-only` and, after defect 51,
+   `menswear-only-unknown-group`. Both `CANDIDATE` scope, `HARD`, priority 10,
+   disabled. Disabled by the rule CLAUDE.md §3a gives for seeded
    jobs (anything that removes or replaces data waits for a person), applied
    to policies. `ON CONFLICT DO NOTHING` leaves an administrator's own policy
    of that id alone.
@@ -105,7 +107,7 @@ For the author to confirm or reverse.
 
 ## Verification
 
-- Java suite: 476 tests, all passing (447 at the close of increment 8).
+- Java suite: 482 tests, all passing (447 at the close of increment 8; 476 before the defect 51 and 52 fixes).
 - Frontend suite: 82 tests (75 at the close of increment 8).
 - Script tests: 6, `PYTHONDONTWRITEBYTECODE=1 ~/Desktop/Course/HnM/.venv/bin/python
   -m unittest scripts/test_build_fixtures.py`. Not in CI (decision 3).
@@ -134,8 +136,9 @@ Confirmed clean:
 - The V11 CHECKs pass for null.
 - `Baby/Children` is encoded correctly in a query parameter.
 
-Findings, logged as defects 51 to 54, none fixed yet. Each fix is a design
-choice and is left for the author:
+Findings, logged as defects 51 to 54. Each fix is a design choice. The
+author chose to fix 51 and 52 on this branch (see below), and 53 and 54
+stay open:
 
 - **51 (medium)**: `menswear-only` fails open for a product with no index group.
   A catalogue imported before V11 has none, so enabling the policy excludes
@@ -151,6 +154,18 @@ choice and is left for the author:
   aborts the whole customer import, with an error that does not name the row.
   The current data (17 to 76) does not trigger it.
 
+**The author's fixes, after the review.** Failing tests first (`bb5ce0f`),
+then the fix (`3c9cb09`):
+- **51**: the author chose a `NOT_EXISTS` operator and a second seeded policy,
+  over two alternatives. Making `NEQ` true on a missing value would change the
+  meaning of every existing policy. Documenting the limitation would leave the
+  hard exclusion failing open. V12 was edited rather than adding V13, because
+  it has not been merged. The two rules are separate policies because groups
+  cannot be nested.
+- **52**: the author chose to set age only when the import creates the
+  customer, over exempting the demo account alone, or recording who set each
+  age. The dataset's age is a starting value; the customer owns it after.
+
 Process notes from the review:
 - The failing frontend test in `fdb3880` failed partly for the wrong reason:
   it looked at the image fetch rather than the listing fetch. It was corrected
@@ -163,7 +178,8 @@ Process notes from the review:
 ## Still open
 
 - Browser click-through of registration, Preferences, the Catalogue filter, and
-  enabling `menswear-only`. *Author.*
+  enabling the two Menswear policies. *Author.*
+- Defects 53 and 54, open.
 - Restyle and dark mode (`74de209`, `50680c4`, `8113ee5`) were pushed to
   `increment/08-frontend-coverage` after PR #9 merged, so they are not in
   `main` or on this branch.
