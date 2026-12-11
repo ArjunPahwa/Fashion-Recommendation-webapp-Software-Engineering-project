@@ -162,3 +162,21 @@ table.policies code { font-size: 13px; }
   font-size: 12px;
   text-align: center;
 }
+
+.card .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.card .actions button[aria-pressed="true"] { font-weight: 600; }
+.card .refused { color: var(--error-ink); font-size: 13px; margin: 4px 0 0; }
+
+.card button.open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.detail .detail-body { display: grid; grid-template-columns: minmax(0, 320px) 1fr; gap: 24px; margin-top: 12px; }
+.detail dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; }
+.detail dt { color: var(--muted); }
+.detail dd { margin: 0; }
+
+.admin-section { margin-bottom: 28px; }
+.admin-section h2 { font-size: 16px; margin: 0 0 8px; }
+table.policies input:not([type="checkbox"]) { width: 9rem; margin-right: 6px; }
+form.editor { display: grid; gap: 10px; max-width: 640px; margin-bottom: 24px; }
+form.editor label { font-size: 14px; display: grid; gap: 4px; }
+form.editor label.inline { display: flex; gap: 8px; align-items: center; }
+form.editor textarea { font-family: ui-monospace, monospace; font-size: 13px; padding: 8px; }

@@ -292,7 +292,8 @@ public class PolicyStore {
     private static StoredPolicy describe(PolicyEntity entity, List<PolicyViolation> violations) {
         return new StoredPolicy(
                 entity.getId(), entity.getName(), entity.getScope(), entity.getType(),
-                entity.getPriority(), entity.isEnabled(), entity.getVersion(), violations);
+                entity.getPriority(), entity.isEnabled(), entity.getVersion(), violations,
+                entity.getDefinition());
     }
 
     /** A policy as an administrator submits it; the definition is not yet parsed. */
@@ -309,10 +310,16 @@ public class PolicyStore {
         }
     }
 
-    /** A stored policy, with the reasons it cannot be used if there are any. */
+    /**
+     * A stored policy as the administration screens see it, with the reasons
+     * it cannot be used if there are any. definition is the
+     * JSON as stored, unparsed, so that a policy which no longer validates
+     * can still be read in order to be fixed.
+     */
     public record StoredPolicy(
             String id, String name, Policy.Scope scope, Policy.Type type,
-            int priority, boolean enabled, int version, List<PolicyViolation> violations) {
+            int priority, boolean enabled, int version, List<PolicyViolation> violations,
+            String definition) {
 
         public boolean usable() {
             return violations.isEmpty();

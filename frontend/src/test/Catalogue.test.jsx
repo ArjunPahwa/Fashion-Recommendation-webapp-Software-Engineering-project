@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import Catalogue from '../views/Catalogue.jsx';
-import { ok, product } from './http.js';
+import { activity, ok, product } from './http.js';
 import { signIn } from '../session.js';
 
 describe('Catalogue', () => {
@@ -14,7 +14,7 @@ describe('Catalogue', () => {
       totalPages: 1,
     })));
 
-    render(<Catalogue />);
+    render(<Catalogue activity={activity()} />);
 
     expect(await screen.findByText('Top')).toBeInTheDocument();
     expect(screen.getByText('Shorts')).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe('Catalogue', () => {
       content: [], totalElements: 0, number: 0, totalPages: 0,
     })));
 
-    render(<Catalogue />);
+    render(<Catalogue activity={activity()} />);
 
     expect(await screen.findByRole('status')).toHaveTextContent(/no products|empty/i);
   });

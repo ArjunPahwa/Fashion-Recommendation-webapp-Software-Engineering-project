@@ -106,9 +106,32 @@ npm --prefix frontend install && npm --prefix frontend run dev
 3. The frontend runs on port 5173 and proxies `/api` to 8080.
 
 Sign in as the administrator and import the catalogue, then the customers.
-Do this either through `POST /api/admin/catalog/import` and
+Do this from the **Jobs** tab (the "Import catalogue" and "Import customers"
+buttons), through `POST /api/admin/catalog/import` and
 `POST /api/admin/customers/import`, or by triggering the `CATALOGUE_IMPORT`
-and `CUSTOMER_IMPORT` jobs at `/api/admin/jobs`.
+and `CUSTOMER_IMPORT` jobs. The Jobs tab also enables and disables jobs,
+edits their schedules, runs them and shows their run history. The Policies
+tab creates and edits policies, with the rule written as JSON and checked by
+the backend's validator.
+
+A customer creates an account from the sign-in page and is then shown one
+product from each product group to pick from, so that their first
+recommendations already have a profile behind them. The product cards in
+Recommendations, Catalogue and Wishlist let them like a product and add it to
+or remove it from their wishlist. A card's picture opens the product's page,
+which records a view. Preferences records a colour and a product group.
+
+**Limitations of the frontend:**
+- **It cannot produce `PURCHASE`.** There is no checkout. `LIKE`, `WISHLIST`
+  and `VIEW` are all recorded; imported customers' histories contain all four
+  kinds.
+- **It does not show explanations yet.** The author has disabled them in the
+  frontend for now: on this machine the model runs on the CPU, and 20
+  explanations were still pending after three minutes. The API
+  (`GET /api/recommendations/explanations`) is unchanged.
+- **Likes are remembered only for the session.** The API records a like but
+  has no endpoint that reads likes back. After a reload, a liked product
+  offers "Like" again, and liking it again records a second interaction.
 
 ### 4. Tests
 
@@ -120,10 +143,10 @@ and `CUSTOMER_IMPORT` jobs at `/api/admin/jobs`.
 ./scripts/f.sh
 ```
 
-The Java suite (393 tests) runs against a real PostgreSQL in Testcontainers,
-not H2, and needs no live model. The frontend suite uses Vitest. Each writes
-its full output to `target/`. CI runs the Java suite on every push; the
-frontend suite is run locally.
+The Java suite (447 tests) runs against a real PostgreSQL in Testcontainers,
+not H2, and needs no live model. The frontend suite (75 tests) uses Vitest. Each writes
+its full output to `target/`. CI runs both on every push, as separate jobs,
+and also checks that the frontend builds.
 
 The measurement harness is excluded from the suite. Run it on AC power:
 
@@ -140,7 +163,7 @@ src/main/java/com/example/softwareproject/
   orchestration/                      sources, fusion, the recommendation pipeline
   explanation/                        evidence, validator, retry, templates, Ollama client
   scheduling/                         jobs, state machine, dependencies, retries
-frontend/                             React: catalogue, recommendations, policy admin
+frontend/                             React: catalogue, recommendations, policy and job admin
 scripts/                              dev, test, fixture and measurement scripts
 docs/design/                          one design per subsystem, amended as built
 docs/ai-log/                          one log per increment: decisions, prompts, verification

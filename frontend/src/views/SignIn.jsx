@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { login } from '../api.js';
 import { signIn } from '../session.js';
 
-export default function SignIn({ onSignedIn }) {
+export default function SignIn({ onSignedIn, onRegister }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [refused, setRefused] = useState(false);
@@ -52,6 +52,11 @@ export default function SignIn({ onSignedIn }) {
       <button className="primary" type="submit" disabled={busy}>
         Sign in
       </button>
+      {onRegister && (
+        <button className="plain" type="button" onClick={onRegister}>
+          Create an account
+        </button>
+      )}
     </form>
   );
 }

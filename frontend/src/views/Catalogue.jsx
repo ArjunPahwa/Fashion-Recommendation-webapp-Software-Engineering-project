@@ -1,8 +1,8 @@
-import ProductImage from './ProductImage.jsx';
+import ProductCard from './ProductCard.jsx';
 import { useEffect, useState } from 'react';
 import { products } from '../api.js';
 
-export default function Catalogue() {
+export default function Catalogue({ activity }) {
   const [page, setPage] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -34,12 +34,12 @@ export default function Catalogue() {
       <p className="rank">{page.totalElements} products</p>
       <div className="grid">
         {items.map((item) => (
-          <article className="card" key={item.id}>
-            <ProductImage productId={item.id} name={item.name} />
-            <h3>{item.name}</h3>
-            <p className="meta">{item.productGroup} · {item.colourGroup}</p>
-            <p className="rank">{item.purchaseCount} purchases</p>
-          </article>
+          <ProductCard
+            key={item.id}
+            product={item}
+            activity={activity}
+            detail={`${item.purchaseCount} purchases`}
+          />
         ))}
       </div>
     </>
