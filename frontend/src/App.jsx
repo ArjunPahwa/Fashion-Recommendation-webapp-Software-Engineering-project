@@ -6,6 +6,8 @@ import Recommendations from './views/Recommendations.jsx';
 import Wishlist from './views/Wishlist.jsx';
 import Preferences from './views/Preferences.jsx';
 import Policies from './views/Policies.jsx';
+import Onboarding from './views/Onboarding.jsx';
+import ProductDetail from './views/ProductDetail.jsx';
 import * as api from './api.js';
 import { isAdmin, isSignedIn, role, signOut } from './session.js';
 
@@ -71,15 +73,44 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(isSignedIn());
   const [registering, setRegistering] = useState(false);
   const [view, setView] = useState('recommendations');
-  const activity = useActivity(signedIn);
+  const [onboarding, setOnboarding] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const base = useActivity(signedIn);
+
+  // Opening a product records a VIEW, every time (the author's decision).
+  // Recorded here, at the click, rather than when the page mounts, so that
+  // StrictMode's double effect cannot count one open twice. A view that
+  // fails to record does not stop the page opening: the product is still
+  // worth showing, and the view is the lesser loss.
+  const activity = {
+    ...base,
+    open(product) {
+      api.view(product.id).catch(() => {});
+      setDetail(product.id);
+    },
+  };
 
   if (!signedIn) {
-    const enter = () => { setView('recommendations'); setRegistering(false); setSignedIn(true); };
+    const enter = (newAccount) => {
+      setView('recommendations');
+      setDetail(null);
+      setRegistering(false);
+      setOnboarding(newAccount);
+      setSignedIn(true);
+    };
     return (
       <main className="shell">
         {registering
-          ? <Register onSignedIn={enter} onCancel={() => setRegistering(false)} />
-          : <SignIn onSignedIn={enter} onRegister={() => setRegistering(true)} />}
+          ? <Register onSignedIn={() => enter(true)} onCancel={() => setRegistering(false)} />
+          : <SignIn onSignedIn={() => enter(false)} onRegister={() => setRegistering(true)} />}
+      </main>
+    );
+  }
+
+  if (onboarding) {
+    return (
+      <main className="shell">
+        <Onboarding activity={base} onDone={() => setOnboarding(false)} />
       </main>
     );
   }
@@ -117,14 +148,16 @@ export default function App() {
             key={key}
             type="button"
             aria-current={key === view ? 'page' : undefined}
-            onClick={() => setView(key)}
+            onClick={() => { setView(key); setDetail(null); }}
           >
             {definition.label}
           </button>
         ))}
       </nav>
 
-      <Component activity={activity} />
+      {detail === null
+        ? <Component activity={activity} />
+        : <ProductDetail productId={detail} activity={activity} onBack={() => setDetail(null)} />}
     </main>
   );
 }

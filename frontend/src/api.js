@@ -106,3 +106,17 @@ export function preferences() {
 export function setPreferences(body) {
   return request('/api/me/preferences', { method: 'PUT', body });
 }
+
+// A VIEW is recorded each time a product is opened: the author's decision,
+// because that is what a view is.
+export function view(productId) {
+  return interact(productId, 'VIEW');
+}
+
+export function product(id) {
+  return request(`/api/products/${encodeURIComponent(id)}`);
+}
+
+export function onboardingProducts() {
+  return request('/api/onboarding/products');
+}

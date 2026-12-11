@@ -1,61 +1,31 @@
-import { useState } from 'react';
 import ProductImage from './ProductImage.jsx';
+import Interactions from './Interactions.jsx';
 
 /**
- * One product, as Catalogue, Recommendations and Wishlist all draw it, with
- * the two interactions a customer can make from here.
- *
- * Like is drawn as done once done, never as a toggle: the API has no way to
- * take a like back, and a control that offered to would be lying. Wishlist is
- * a toggle, because the API has both halves.
+ * One product, as every list in the application draws it. The picture opens
+ * the product's own page where the caller allows it, which records a view;
+ * onboarding does not, so that a pick cannot turn into a detour.
  */
-export default function ProductCard({ product, activity, rank, detail }) {
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState(false);
-
-  const liked = activity.liked.has(product.id);
-  const known = activity.wishlist !== null;
-  const wishlisted = known && activity.wishlist.some((item) => item.id === product.id);
-
-  async function attempt(action) {
-    setBusy(true);
-    setRefused(false);
-    try {
-      await action();
-    } catch {
-      setRefused(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+export default function ProductCard({ product, activity, rank, detail, wishlist = true }) {
   return (
     <article className="card">
       {rank !== undefined && <p className="rank">#{rank}</p>}
-      <ProductImage productId={product.id} name={product.name} />
+      {activity.open
+        ? (
+          <button
+            type="button"
+            className="open"
+            aria-label={`Details of ${product.name}`}
+            onClick={() => activity.open(product)}
+          >
+            <ProductImage productId={product.id} name={product.name} />
+          </button>
+        )
+        : <ProductImage productId={product.id} name={product.name} />}
       <h3>{product.name}</h3>
       <p className="meta">{product.productGroup} · {product.colourGroup}</p>
       {detail && <p className="rank">{detail}</p>}
-      <div className="actions">
-        <button
-          type="button"
-          className="plain"
-          disabled={busy || liked}
-          onClick={() => attempt(() => activity.like(product))}
-        >
-          {liked ? 'Liked' : 'Like'}
-        </button>
-        <button
-          type="button"
-          className="plain"
-          aria-pressed={wishlisted ? 'true' : 'false'}
-          disabled={busy || !known}
-          onClick={() => attempt(() => activity.toggleWishlist(product))}
-        >
-          {wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-        </button>
-      </div>
-      {refused && <p role="alert" className="refused">That could not be saved.</p>}
+      <Interactions product={product} activity={activity} wishlist={wishlist} />
     </article>
   );
 }
