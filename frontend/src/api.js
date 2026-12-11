@@ -75,8 +75,9 @@ export function login(email, password) {
   });
 }
 
-export function products({ page = 0, size = 20 } = {}) {
-  return request(`/api/products?page=${page}&size=${size}`);
+export function products({ page = 0, size = 20, indexGroup = null } = {}) {
+  const filter = indexGroup ? `&indexGroup=${encodeURIComponent(indexGroup)}` : '';
+  return request(`/api/products?page=${page}&size=${size}${filter}`);
 }
 
 export function recommendations({ limit = 20 } = {}) {

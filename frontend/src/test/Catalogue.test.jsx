@@ -48,7 +48,8 @@ describe('Catalogue', () => {
     await userEvent.selectOptions(screen.getByLabelText(/shopping for/i), 'Menswear');
 
     expect(await screen.findByText('Shirt')).toBeInTheDocument();
-    expect(fetch.mock.calls.at(-1)[0]).toContain('indexGroup=Menswear');
+    const listings = fetch.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/api/products?'));
+    expect(listings.at(-1)).toContain('indexGroup=Menswear');
   });
 
   it('shows the whole catalogue when no index group is chosen', async () => {
@@ -61,6 +62,8 @@ describe('Catalogue', () => {
     render(<Catalogue activity={activity()} />);
 
     expect(await screen.findByText('Top')).toBeInTheDocument();
-    expect(fetch.mock.calls[0][0]).not.toContain('indexGroup');
+    const listings = fetch.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/api/products?'));
+    expect(listings).toHaveLength(1);
+    expect(listings[0]).not.toContain('indexGroup');
   });
 });

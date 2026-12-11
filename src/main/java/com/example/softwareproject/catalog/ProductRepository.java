@@ -12,6 +12,10 @@ public interface ProductRepository extends JpaRepository<Product, String> {
 
     Page<Product> findByProductGroup(String productGroup, Pageable pageable);
 
+    Page<Product> findByIndexGroup(String indexGroup, Pageable pageable);
+
+    Page<Product> findByProductGroupAndIndexGroup(String productGroup, String indexGroup, Pageable pageable);
+
     /**
      * One product from each product group.
      *

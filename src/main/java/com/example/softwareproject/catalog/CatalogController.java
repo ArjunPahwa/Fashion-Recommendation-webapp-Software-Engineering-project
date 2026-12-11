@@ -38,7 +38,8 @@ public class CatalogController {
     public Page<ProductResponse> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size,
-            @RequestParam(required = false) String productGroup) {
+            @RequestParam(required = false) String productGroup,
+            @RequestParam(required = false) String indexGroup) {
 
         // Ordered by id, always. A listing with no total order would return
         // rows in whatever order PostgreSQL found them, so paging through the
@@ -48,9 +49,16 @@ public class CatalogController {
                 Math.clamp(size, 1, MAX_PAGE_SIZE),
                 Sort.by(Sort.Direction.ASC, "id"));
 
-        Page<Product> products = productGroup == null || productGroup.isBlank()
-                ? repository.findAll(pageable)
-                : repository.findByProductGroup(productGroup, pageable);
+        // indexGroup is a plain filter the customer chooses (increment 9). It
+        // is not policy evaluation: the Menswear policy's effect is seen in
+        // recommendations, where the engine runs.
+        boolean byGroup = productGroup != null && !productGroup.isBlank();
+        boolean byIndex = indexGroup != null && !indexGroup.isBlank();
+        Page<Product> products = byGroup && byIndex
+                ? repository.findByProductGroupAndIndexGroup(productGroup, indexGroup, pageable)
+                : byGroup ? repository.findByProductGroup(productGroup, pageable)
+                : byIndex ? repository.findByIndexGroup(indexGroup, pageable)
+                : repository.findAll(pageable);
 
         return products.map(ProductResponse::from);
     }
