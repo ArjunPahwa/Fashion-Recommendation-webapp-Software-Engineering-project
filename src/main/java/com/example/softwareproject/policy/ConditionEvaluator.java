@@ -51,6 +51,9 @@ final class ConditionEvaluator {
         if (condition.operator() == Condition.Operator.EXISTS) {
             return actual != null;
         }
+        if (condition.operator() == Condition.Operator.NOT_EXISTS) {
+            return actual == null;
+        }
         if (actual == null) {
             return false;
         }
@@ -67,6 +70,7 @@ final class ConditionEvaluator {
             case LT -> compareNumbers(actual, condition.value(), result -> result < 0);
             case LTE -> compareNumbers(actual, condition.value(), result -> result <= 0);
             case EXISTS -> true;
+            case NOT_EXISTS -> false;
         };
     }
 
@@ -87,6 +91,7 @@ final class ConditionEvaluator {
             case NOT_IN -> sources.stream().noneMatch(s -> asCollection(condition.value()).stream()
                     .anyMatch(expected -> equalValues(s.name(), expected)));
             case EXISTS -> !sources.isEmpty();
+            case NOT_EXISTS -> sources.isEmpty();
             default -> false;
         };
     }

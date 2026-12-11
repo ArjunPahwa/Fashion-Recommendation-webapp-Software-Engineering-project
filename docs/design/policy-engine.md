@@ -215,6 +215,14 @@ because a condition on a null field is false. Every imported customer is in
 that position: they never stated one, and a value derived from purchases
 would assert something nobody said.
 
+The same null rule cuts the other way for products. A product with no index
+group is not "not Menswear" to `NEQ`: the condition is false and the product
+is kept. On a catalogue imported before V11 that is every product, so the
+hard exclusion would fail open (defect 51). V12 therefore seeds a second
+disabled policy, `menswear-only-unknown-group`, which uses `NOT_EXISTS` to
+exclude a Menswear shopper's products of unknown index group. It is two
+policies because groups cannot be nested; an administrator enables both.
+
 A stated preference cannot feed the visual source — a colour is not an
 embedding — so the alternative was to apply it directly in the ranking code.
 That would put a recommendation decision outside the policy engine, which
@@ -244,6 +252,7 @@ rather than matching everything.
 | `IN`, `NOT_IN` | STRING, ENUM, NUMBER (value is an array) |
 | `GT`, `GTE`, `LT`, `LTE` | NUMBER |
 | `EXISTS` | all types (value omitted) |
+| `NOT_EXISTS` | all types (value omitted). Added in increment 9 (defect 51): the only condition that matches a missing value |
 
 ### 3.4 Actions
 
@@ -388,7 +397,7 @@ must document.
 | 7 | Policy disabled | Never evaluated; cannot appear in attribution |
 | 8 | All sources disabled by policy | Floor to `POPULARITY` |
 | 9 | All candidates excluded | Empty recommendation list with a reason code — not an error, and not a silent fallback |
-| 10 | Condition references a null product attribute | Condition evaluates false (except `EXISTS`, which returns false). Never throws |
+| 10 | Condition references a null product attribute | Condition evaluates false (`EXISTS` too), except `NOT_EXISTS`, which is true. Never throws |
 
 Rule 10 deserves emphasis: a null attribute must not throw and must not make a
 policy match. H&M product metadata has nulls, so this path will be exercised.
@@ -469,6 +478,7 @@ Written before implementation. Each row is at least one test.
 | Enabled | Disabled policy that would exclude | Candidate survives, no attribution row |
 | Nulls | Condition on a null `colour_group` | False, no exception |
 | Nulls | `EXISTS` on a null attribute | False |
+| Nulls | `NOT_EXISTS` on a null attribute | True: the product is excluded |
 | Determinism | Same inputs, 100 runs | Identical ordered output |
 | Determinism | Policies supplied in shuffled order, 100 permutations | Identical ordered output |
 | Tie-break | Two candidates, equal final score | Ordered by `productId` ascending |
@@ -491,7 +501,7 @@ Written before implementation. Each row is at least one test.
 | Codec | The worked example in section 3, parsed as written | Accepted |
 | Validator | `product.available GT 5` | Rejected on write |
 | Validator | Negative BOOST value | Rejected on write |
-| Validator | `EXISTS` carrying a value | Rejected on write |
+| Validator | `EXISTS` or `NOT_EXISTS` carrying a value | Rejected on write |
 | Validator | Empty condition group | Rejected on write as `when.empty` |
 | Validator | `CANDIDATE` scope with `DISABLE_SOURCE` action | Rejected on write |
 | Validator | `PRE_RETRIEVAL` scope referencing `product.*` | Rejected on write |

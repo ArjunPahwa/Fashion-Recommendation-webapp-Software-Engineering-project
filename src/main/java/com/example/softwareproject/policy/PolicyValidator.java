@@ -212,10 +212,10 @@ public final class PolicyValidator {
         Object value = condition.value();
         String valuePath = path + ".value";
 
-        if (operator == Condition.Operator.EXISTS) {
+        if (operator == Condition.Operator.EXISTS || operator == Condition.Operator.NOT_EXISTS) {
             if (value != null) {
                 violations.add(PolicyViolation.at(valuePath, "condition.value.forbidden",
-                        "EXISTS asks only whether the field is present, so it takes no value"));
+                        operator + " asks only whether the field is present, so it takes no value"));
             }
             return;
         }

@@ -140,13 +140,18 @@ public class CustomerImporter {
 
         List<Customer> imported = new ArrayList<>(sourceIds.size());
         for (String sourceId : sourceIds) {
-            Customer customer = customers.findBySourceCustomerId(sourceId)
-                    .orElseGet(() -> customers.save(Customer.imported(
-                            sourceId, emailFor(sourceId), unusableHash)));
-            // Set on every import, so a re-import brings it up to date.
-            // shopping_for is never set here: these customers never stated
-            // one (the author's decision, increment 9).
-            customer.recordAge(ages.get(sourceId));
+            Customer customer = customers.findBySourceCustomerId(sourceId).orElse(null);
+            if (customer == null) {
+                customer = Customer.imported(sourceId, emailFor(sourceId), unusableHash);
+                // The dataset's age is a starting value, written only when
+                // the import creates the customer. Afterwards the customer
+                // owns it: the demo account can change it in Preferences,
+                // and a re-import must not undo that (defect 52, the
+                // author's decision). shopping_for is never set here: these
+                // customers never stated one (increment 9).
+                customer.recordAge(ages.get(sourceId));
+                customer = customers.save(customer);
+            }
             imported.add(customer);
         }
 

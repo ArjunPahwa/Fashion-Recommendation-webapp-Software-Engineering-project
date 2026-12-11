@@ -7,6 +7,11 @@ package com.example.softwareproject.policy;
 public record Condition(ConditionField field, Operator operator, Object value) {
 
     public enum Operator {
-        EQ, NEQ, IN, NOT_IN, GT, GTE, LT, LTE, EXISTS
+        EQ, NEQ, IN, NOT_IN, GT, GTE, LT, LTE, EXISTS,
+        /**
+         * True when the field has no value. The only way to match a missing
+         * value, since every other condition on null is false (defect 51).
+         */
+        NOT_EXISTS
     }
 }
