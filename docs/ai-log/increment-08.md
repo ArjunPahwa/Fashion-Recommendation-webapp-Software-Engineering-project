@@ -228,7 +228,7 @@ For the author to confirm or overturn:
 Failing tests first: `703adc9` (2 failing Java tests; "the list still
 carries no definitions" passed already, as it should), then `b02dd75`;
 `cc72fa8` (18 failing frontend tests), then `9242244`.
-- **Frontend:** 61 tests, 0 failures. The production build compiles.
+- **Frontend:** 61 tests, 0 failures, at the end of phase 3 (75 after defects 43 to 48). The production build compiles.
 - **Java:** 447 tests, 0 failures.
 
 **Against the running backend,** through the API the screens call (not
@@ -263,7 +263,8 @@ serious: no §1, §2b or §3 breach, every error shape the frontend handles
 matches the backend, each phase has its failing-test commit before its
 implementation, and both suites passed for it (Java 447, frontend 61).
 
-**Logged as defects 43 to 49, not fixed,** for the author to decide:
+**Logged as defects 43 to 49.** The author then decided to fix all seven
+before merging; see "One theme" below.
 blank priority sent as 0 (43, medium); registration reporting failure after
 the account was created (44); an unsaved schedule lost on toggle (45); no
 busy state, so a double click reads as someone else's conflict, and no
@@ -289,9 +290,78 @@ does.
 containing `-` or `_` until a reload; trimming and blank-to-null exist only
 in React.
 
-## Still open
+## One theme: the frontend asserting what the backend did not say
 
-- Defects 43 to 49.
+The author's decision: fix all seven, CI first, and record them as one
+theme rather than seven entries.
+
+Defect 49 came first because it undercut the rest: CLAUDE.md §4 says CI
+runs the full suite, and it ran only the Java half. The frontend's tests,
+the evidence for three phases of test-first work, had run on one machine
+only. A second CI job now installs from the lockfile, runs Vitest and
+builds (`bc5cb18`).
+
+Defects 43 to 48 share a cause. In each, the screen says something the
+backend did not:
+
+- **43:** a blank priority was sent as 0. The view supplied a value the
+  administrator never gave, and priority 0 runs ahead of every policy.
+- **44:** an account that was created was reported as not created.
+- **45:** a schedule the administrator typed was replaced with the server's
+  after an unrelated change.
+- **46:** the administrator's own double click was reported as "changed by
+  someone else".
+- **47:** the backend's messages, field names and violation codes were
+  replaced with fixed text. The password rule was restated, wrongly for
+  multibyte passwords: bcrypt limits bytes.
+- **48:** a summary left out the one number that reports lost data.
+
+This is the fault the policy engine's attribution exists to prevent, one
+layer up. The engine records which policies fired so that no effect on a
+recommendation is silent or invented. The screens were doing the
+opposite: inventing explanations, and staying silent about data the
+backend reported.
+
+The fix is one rule, kept in one place: `problemsOf()` in `api.js` shows
+what the response says (each violation's path, message and code; each
+rejected field with its reason; the error's message). Fixed text is used
+only when the response says nothing, and then it names the status or the
+code. Around it:
+
+- a blank priority is sent as `null`, for the backend's `@NotNull` to
+  reject;
+- registration and the sign-in after it fail separately;
+- only a schedule change resets the schedule box;
+- a row, a toggle or a Save is disabled while its request is in flight;
+- a 409 offers a Reload that fetches again;
+- the import summary includes `interactionsSkipped`.
+
+Failing tests first: `e6f5b97` (16 failing), then `960f412`. One existing
+test's fixture changed with the fix: the import-already-running response
+now carries the message the backend actually sends, because the screen now
+shows that message rather than its own.
+
+**Assistant decisions, for the author to confirm:**
+
+1. On a conflict in the policy editor, Reload replaces the form with the
+   stored policy and discards the unsaved edits. Resending them with the
+   fresh version would apply changes made against a rule that no longer
+   exists, which is the reason the toggle already refuses to retry.
+2. Fixed text is still used where the response carries nothing to show,
+   and then it names the HTTP status or the error code.
+3. After registration succeeds and sign-in fails, the screen says the
+   account was created and sends the user to sign in. It does not retry.
+
+**Not covered:** the customer screens outside these defects still use
+fixed text, for example "That could not be saved." on a like and the
+sign-in form's own messages. Sign-in's single message for an unknown
+email or a wrong password is deliberate on the backend (defect 14's
+area) and matches what the backend says.
+
+**Verification:** frontend 75 tests, 0 failures; Java 447, 0 failures;
+the production build compiles.
+
+## Still open
 
 - Phase 3 clicked through in the browser as administrator, by the author.
 - Explanations in the frontend, disabled for now by the author.
