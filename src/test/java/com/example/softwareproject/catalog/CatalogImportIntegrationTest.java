@@ -74,6 +74,7 @@ class CatalogImportIntegrationTest extends AbstractIntegrationTest {
         assertEquals("Garment Upper body", product.getProductGroup());
         assertEquals("Black", product.getColourGroup());
         assertEquals("Jersey Basic", product.getDepartment());
+        assertEquals("Ladieswear", product.getIndexGroup());
         assertEquals(1234, product.getPurchaseCount());
         assertTrue(product.isAvailable(), "an imported product is available by default");
     }
@@ -196,8 +197,8 @@ class CatalogImportIntegrationTest extends AbstractIntegrationTest {
         writeProducts("""
                 {"id":"0108775015","name":"Strap top","product_type":"Vest top",\
                 "product_group":"Garment Upper body","colour_group":"Black",\
-                "department":"Jersey Basic","detail_description":"Jersey top.",\
-                "purchase_count":1234}
+                "department":"Jersey Basic","index_group":"Ladieswear",\
+                "detail_description":"Jersey top.","purchase_count":1234}
                 {"id":"0111565001","name":"Shorts","product_type":"Shorts",\
                 "product_group":"Garment Lower body","colour_group":"Blue",\
                 "department":"Denim",\

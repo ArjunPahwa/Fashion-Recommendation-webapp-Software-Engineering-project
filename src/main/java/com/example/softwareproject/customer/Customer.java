@@ -90,6 +90,14 @@ public class Customer {
      * same to the policy engine: a condition on null is false, a condition on
      * "" could match.
      */
+    public String getShoppingFor() {
+        return null;
+    }
+
+    public Integer getAge() {
+        return null;
+    }
+
     void statePreferences(String preferredColour, String preferredProductGroup) {
         this.preferredColour = blankToNull(preferredColour);
         this.preferredProductGroup = blankToNull(preferredProductGroup);

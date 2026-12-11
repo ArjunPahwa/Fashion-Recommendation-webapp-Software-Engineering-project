@@ -92,6 +92,10 @@ public class Product {
         return department;
     }
 
+    public String getIndexGroup() {
+        return null;
+    }
+
     public String getDetailDescription() {
         return detailDescription;
     }
