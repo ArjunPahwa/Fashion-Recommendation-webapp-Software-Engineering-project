@@ -3,6 +3,8 @@ package com.example.softwareproject.customer;
 import com.example.softwareproject.catalog.CatalogImporter;
 import com.example.softwareproject.catalog.CatalogQueries;
 import com.example.softwareproject.catalog.ProductNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,8 +12,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +33,8 @@ import java.util.UUID;
  */
 @Service
 public class CustomerActivityService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerActivityService.class);
 
     private final CustomerRepository customers;
     private final InteractionRepository interactions;
@@ -102,12 +108,18 @@ public class CustomerActivityService {
      * mid-run was overwritten by a vector computed without it, a first
      * profile created mid-run made one of two inserts fail and could roll the
      * whole run back, and every interaction waited for the commit. Now the
-     * two writers queue per customer for milliseconds, and a failure keeps
-     * the customers already reconciled. It does not skip the failing one:
-     * the exception ends the run there, so the customers after it in id order
-     * are not reached, and a retry starts again from the first. A customer
-     * that always fails therefore blocks everyone after them. Whether to
-     * skip and continue is open (the increment 6 review).
+     * two writers queue per customer for milliseconds.
+     *
+     * A customer that cannot be reconciled is logged and passed over, and the
+     * run goes on to the rest (defect 35, by the author's decision). It used
+     * to end the run, so a customer that always failed blocked everyone after
+     * them every night. At the end, if any failed, the run throws
+     * ReconciliationIncompleteException naming them: the scheduler records it
+     * as FAILED with that message, so the run is not reported as succeeded and
+     * nothing is hidden. The message names each failure's exception type and is
+     * capped, giving the first ids and a total (defect 38). A run that cannot
+     * reconcile anyone, because no catalogue is loaded, fails at once with
+     * that cause instead.
      *
      * Stops early if interrupted, which is how the scheduler abandons an
      * attempt past its time limit; the customers already done stay done.
@@ -118,13 +130,28 @@ public class CustomerActivityService {
         // Every customer, not only those with a profile: a customer whose
         // history has become usable without a profile being written, or whose
         // profile no longer has history behind it, is drift as well.
+        // A precondition of the whole run, checked once (defect 38). Without a
+        // catalogue in memory, as after a restart before any import, no
+        // customer can be reconciled: that is one impossible run with one
+        // cause, not a failure per customer with the cause lost.
+        catalog.vectors();
+
         int reconciled = 0;
+        Map<UUID, String> failed = new LinkedHashMap<>();
         for (UUID id : customers.findAllIdsInOrder()) {
             if (Thread.currentThread().isInterrupted()) {
                 break;
             }
-            reconcile(id);
-            reconciled++;
+            try {
+                reconcile(id);
+                reconciled++;
+            } catch (RuntimeException e) {
+                failed.put(id, e.getClass().getSimpleName());
+                log.warn("Profile reconciliation failed for customer {}; continuing", id, e);
+            }
+        }
+        if (!failed.isEmpty()) {
+            throw new ReconciliationIncompleteException(reconciled, failed);
         }
         return reconciled;
     }

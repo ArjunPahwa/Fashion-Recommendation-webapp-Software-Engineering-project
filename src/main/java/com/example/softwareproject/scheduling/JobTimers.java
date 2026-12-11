@@ -31,12 +31,32 @@ public class JobTimers {
     private final JobScheduler scheduler;
     private final Map<String, Registration> registrations = new TreeMap<>();
 
+    private final boolean enabled;
+
     public JobTimers(TaskScheduler taskScheduler, JobScheduler scheduler) {
+        this(taskScheduler, scheduler, true);
+    }
+
+    /**
+     * With enabled false, register() does nothing: no timer is scheduled and
+     * none is reported. The test configuration sets it (defect 34), so a
+     * seeded schedule cannot fire inside a test run.
+     */
+    public JobTimers(TaskScheduler taskScheduler, JobScheduler scheduler, boolean enabled) {
         this.taskScheduler = taskScheduler;
         this.scheduler = scheduler;
+        this.enabled = enabled;
+        if (!enabled) {
+            // Otherwise a saved schedule would be accepted and never fire,
+            // with nothing saying why.
+            log.info("Cron timers are disabled; saved schedules will not fire");
+        }
     }
 
     public synchronized void register(JobDefinition definition) {
+        if (!enabled) {
+            return;
+        }
         Registration previous = registrations.remove(definition.name());
         if (previous != null) {
             previous.future().cancel(false);

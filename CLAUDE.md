@@ -166,12 +166,52 @@ warmed runs, against the 500 ms p95 target in section 7. An index would
 optimise something that is not a cost. The evaluation reports that
 measurement; it does not compare two retrievers, because only one exists.
 
-**Customer profiles are stored, not recomputed per request.** The profile row
-holds `profile_vector`, `last_updated` and `interaction_count`. On a new
-interaction: apply time decay to the stored vector, add the new product
-embedding weighted by interaction type, renormalize. A scheduled reconciliation
-job periodically recomputes a profile from scratch to correct accumulated drift.
-It runs nightly at 03:00 UTC (migration V10). Cron expressions are read in UTC,
+**Customer profiles are stored, not recomputed per request, and are rebuilt
+from history whenever they are written.** The profile row holds
+`profile_vector`, `last_updated` and `interaction_count`. On a new interaction
+the whole profile is recomputed from the customer's stored history: every
+interaction's embedding, weighted by its kind and decayed by its age, summed in
+a fixed order and normalised. Settled 2026-12-10, replacing the incremental
+update this section first specified. The code had always rebuilt; the document
+said otherwise until the increment 6 review found it.
+
+Why rebuild rather than update incrementally, strongest reason first:
+
+1. **Correctness under changing history.** Since defect 32, a re-import
+   deletes and replaces a customer's `IMPORTED` rows. An incrementally
+   maintained vector cannot un-add a contribution, and has no way to notice
+   that it should. A rebuild reads the history as it now is.
+2. **Idempotence.** A retried or replayed write double-counts an incremental
+   update. A rebuild is a reduction over a fixed input, so running it twice is
+   running it once. The scheduler's retries depend on this.
+3. **Floating-point accumulation** across thousands of writes, which is what
+   the project's determinism guards exist to prevent (for example, summing
+   interactions in a fixed order). Secondary now.
+
+The optimisation is also unnecessary: rebuilding all 2,000 profiles takes
+1,097 ms at its measured maximum (`docs/measurements.md` section 3), so one
+profile costs well under a millisecond.
+
+Time decay is **not** a reason, and an earlier version of this section said
+it was. Decay is `0.5^((now - t) / h)` with one `now` shared by every term.
+Moving `now` multiplies every term by the same factor, and normalisation
+removes it. So a stored profile does not change with time alone. The
+exceptions are float rounding, the clamp on future-dated interactions, and
+the cut-off once every term has decayed below `MINIMUM_NORM`, at roughly 40
+half-lives (about nine years at 90 days). Found by the increment 7 review.
+
+A scheduled reconciliation job rebuilds every profile. It runs nightly at
+03:00 UTC (migration V10). It corrects divergence that arises outside the live
+path, not drift over time:
+
+- re-imports, which replace history behind a profile;
+- catalogue vector reloads, which change the embeddings a profile was built
+  from;
+- bugs.
+
+The live path cannot miss: the interaction insert and the profile write share
+one transaction. Nightly is a cheap safety net over events that are
+infrequent and triggered by an administrator. Cron expressions are read in UTC,
 the zone of the scheduler's own clock, whatever the host's zone.
 
 **Which jobs are seeded enabled is decided by what a job does.** A job that
@@ -183,9 +223,11 @@ Settled 2026-12-10. This supersedes the wording in V5's comment, that every job
 waits for an administrator; V5 itself is not edited, because changing an
 applied migration changes its checksum.
 
-There must be a test asserting that the incremental result agrees with a full
-recompute within a stated epsilon. If it does not, the decay or weighting
-implementation is wrong.
+There must be a test asserting that the same history gives the same profile,
+bit for bit, whatever order it arrives in. This replaces the
+incremental-against-recompute epsilon test, which has nothing to compare now
+that there is one computation (`ProfileCalculatorTest`, "Interactions in any
+order give the same profile, bit for bit").
 
 ## 4. Testing rule
 
@@ -298,6 +340,11 @@ If something here looks necessary, raise it as a scope decision — do not add i
 - Do not write code that violates section 1 or section 3, even if asked to in
   passing — point out the conflict instead.
 - Never commit secrets, dataset files, model weights, or generated artifacts.
+- **A merged migration is never edited, not even its comments.** Flyway
+  checksums the whole file, so an edit breaks every database that already
+  applied it, while fresh databases, the test suite and CI stay green
+  (defect 37). A correction becomes a new migration, or goes in the design
+  documents.
 - Never commit to `main`. Every increment is done on its own branch and merged
   by pull request — see section 9a.
 
@@ -362,7 +409,7 @@ there is one description of the increment and not two that can disagree.
 | Customers imported | 2,000 |
 | Visual model | Plain ViT-B/16 (not fine-tuned) |
 | FAISS | Dropped 2026-12-08 against a measurement: brute force is 2.29 ms median at this catalogue size. See section 3a |
-| Customer profiles | Stored, incrementally updated, nightly reconciliation job |
+| Customer profiles | Stored, rebuilt from history on every write, nightly reconciliation job (section 3a) |
 | Migration tool | Flyway (plain SQL, Postgres only) |
 | Java version | 21 |
 
@@ -385,6 +432,8 @@ than discovering it mid-project.
 
 - [ ] Time-decay half-life and interaction-type weights for profile updates
 - [x] Reconciliation job frequency: nightly at 03:00 UTC, settled 2026-12-10.
-  One run takes 1,097 ms at its measured maximum, and drift matters over days
-  (`docs/measurements.md` section 3)
+  One run takes 1,097 ms at its measured maximum (`docs/measurements.md`
+  section 3). It corrects divergence from outside the live path, such as
+  re-imports, catalogue reloads and bugs, which are infrequent and triggered
+  by an administrator. Profiles do not go stale with time (section 3a)
 - [ ] Policy adjustment cap value
