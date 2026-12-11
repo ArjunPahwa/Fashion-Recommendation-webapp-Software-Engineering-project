@@ -361,6 +361,26 @@ area) and matches what the backend says.
 **Verification:** frontend 75 tests, 0 failures; Java 447, 0 failures;
 the production build compiles.
 
+## Restyle
+
+At the author's request, after the defects: "beautify the css and make it
+look good and modern". The author chose to add it to this pull request
+rather than a separate one. Only `styles.css` changed: no markup, no
+library, no web fonts, still the one hand-written stylesheet.
+
+The direction was the assistant's, for the author to confirm or change:
+an editorial look for a fashion catalogue. That means a warm neutral page,
+white cards with soft shadows, a serif for headings, pill-shaped controls,
+and a black primary button with a terracotta accent for focus and the
+pressed wishlist state. Every colour, radius and shadow is a custom
+property at the top of the file. The layout collapses to one column below
+720 px, and animation is switched off under `prefers-reduced-motion`.
+
+Checked in the browser as a customer: Recommendations, the product page,
+Wishlist, Preferences and sign-in. The Jobs and Policies screens were not
+seen, because they need an administrator sign-in; they are left for the
+author's click-through. Frontend 75 tests, 0 failures; the build compiles.
+
 ## Still open
 
 - Phase 3 clicked through in the browser as administrator, by the author.
