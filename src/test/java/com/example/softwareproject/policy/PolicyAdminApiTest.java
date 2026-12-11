@@ -311,6 +311,56 @@ class PolicyAdminApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Fetching one policy returns its definition, so that it can be edited")
+    void getReturnsTheDefinition() throws Exception {
+        // The author's decision (increment 8, phase 3): an edit screen needs
+        // the rule it is editing, and PUT requires the whole definition.
+        String token = adminToken();
+        create(token, "summer-dresses");
+
+        mockMvc.perform(get(POLICIES + "/summer-dresses")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.definition.when.all[0].field").value("product.product_group"))
+                .andExpect(jsonPath("$.definition.then.action").value("BOOST"))
+                .andExpect(jsonPath("$.definition.then.value").value(0.2));
+    }
+
+    @Test
+    @DisplayName("A stored policy that cannot be used is returned with its definition as stored")
+    void getReturnsAnUnusableDefinitionAsStored() throws Exception {
+        // The broken policy is the one an administrator most needs to read:
+        // it cannot be fixed without seeing what is wrong with it.
+        String token = adminToken();
+        jdbc.update("""
+                INSERT INTO policy (id, name, scope, type, priority, enabled, definition)
+                VALUES ('hand-edited', 'hand edited', 'CANDIDATE', 'HARD', 10, true, ?::jsonb)
+                """, """
+                {"when":{"all":[{"field":"product.secret_margin","op":"EQ","value":1}]},
+                 "then":{"action":"EXCLUDE"}}
+                """);
+
+        mockMvc.perform(get(POLICIES + "/hand-edited")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.usable").value(false))
+                .andExpect(jsonPath("$.definition.when.all[0].field").value("product.secret_margin"));
+    }
+
+    @Test
+    @DisplayName("The list still carries no definitions")
+    void listCarriesNoDefinitions() throws Exception {
+        String token = adminToken();
+        create(token, "summer-dresses");
+
+        mockMvc.perform(get(POLICIES).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value("summer-dresses"))
+                .andExpect(jsonPath("$[0].definition").doesNotExist());
+    }
+
+    @Test
     @DisplayName("Fetching one policy that does not exist is not found")
     void getUnknownPolicyIsNotFound() throws Exception {
         mockMvc.perform(get(POLICIES + "/nothing-here")
