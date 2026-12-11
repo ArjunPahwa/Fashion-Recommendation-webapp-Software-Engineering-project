@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import Recommendations from '../views/Recommendations.jsx';
-import { ok, product } from './http.js';
+import { activity, ok, product } from './http.js';
 import { signIn } from '../session.js';
 
 function respond(body) {
@@ -20,7 +20,7 @@ describe('Recommendations', () => {
     signIn({ token: 't', role: 'CUSTOMER' });
     respond({});
 
-    render(<Recommendations />);
+    render(<Recommendations activity={activity()} />);
 
     const names = await screen.findAllByRole('heading', { level: 3 });
     expect(names.map((node) => node.textContent)).toEqual(['Top', 'Shorts']);
@@ -38,7 +38,7 @@ describe('Recommendations', () => {
       reason: 'SOURCE_EMPTY',
     });
 
-    render(<Recommendations />);
+    render(<Recommendations activity={activity()} />);
 
     const notice = await screen.findByRole('status');
     expect(notice).toHaveTextContent(/VISUAL/);
@@ -49,7 +49,7 @@ describe('Recommendations', () => {
     signIn({ token: 't', role: 'CUSTOMER' });
     respond({});
 
-    render(<Recommendations />);
+    render(<Recommendations activity={activity()} />);
     await screen.findAllByRole('heading', { level: 3 });
 
     expect(screen.queryByTestId('attribution')).not.toBeInTheDocument();
@@ -63,7 +63,7 @@ describe('Recommendations', () => {
       ],
     });
 
-    render(<Recommendations />);
+    render(<Recommendations activity={activity()} />);
 
     expect(await screen.findByTestId('attribution')).toHaveTextContent('no-upper-body');
   });

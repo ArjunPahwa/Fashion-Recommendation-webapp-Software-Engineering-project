@@ -1,27 +1,85 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import SignIn from './views/SignIn.jsx';
+import Register from './views/Register.jsx';
 import Catalogue from './views/Catalogue.jsx';
 import Recommendations from './views/Recommendations.jsx';
+import Wishlist from './views/Wishlist.jsx';
+import Preferences from './views/Preferences.jsx';
 import Policies from './views/Policies.jsx';
+import * as api from './api.js';
 import { isAdmin, isSignedIn, role, signOut } from './session.js';
 
-// No router. Three views switched by state is enough for three views, and it
+// No router. Views switched by state are enough for this many views, and it
 // keeps a dependency out of a frontend whose whole job is to demonstrate the
 // backend.
 const VIEWS = {
   recommendations: { label: 'Recommendations', Component: Recommendations, adminOnly: false },
   catalogue: { label: 'Catalogue', Component: Catalogue, adminOnly: false },
+  wishlist: { label: 'Wishlist', Component: Wishlist, adminOnly: false },
+  preferences: { label: 'Preferences', Component: Preferences, adminOnly: false },
   policies: { label: 'Policies', Component: Policies, adminOnly: true },
 };
 
+/**
+ * What the signed-in customer has done, held here so that every card in
+ * every view agrees.
+ *
+ * The wishlist is fetched once after sign-in and then kept current by the
+ * calls that change it, rather than re-fetched by each view. Likes are known
+ * only for this session: the API records a like but has no way to read likes
+ * back, so after a reload a liked product offers "Like" again, and a second
+ * like is recorded as a second interaction.
+ */
+function useActivity(signedIn) {
+  const [wishlist, setWishlist] = useState(null);
+  const [wishlistFailed, setWishlistFailed] = useState(false);
+  const [liked, setLiked] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!signedIn) {
+      setWishlist(null);
+      setWishlistFailed(false);
+      setLiked(new Set());
+      return undefined;
+    }
+    let live = true;
+    api.wishlist()
+      .then((products) => { if (live) setWishlist(products ?? []); })
+      .catch(() => { if (live) setWishlistFailed(true); });
+    return () => { live = false; };
+  }, [signedIn]);
+
+  async function like(product) {
+    await api.like(product.id);
+    setLiked((current) => new Set(current).add(product.id));
+  }
+
+  async function toggleWishlist(product) {
+    if (wishlist.some((item) => item.id === product.id)) {
+      await api.removeFromWishlist(product.id);
+      setWishlist((current) => current.filter((item) => item.id !== product.id));
+    } else {
+      await api.addToWishlist(product.id);
+      setWishlist((current) => [product, ...current]);
+    }
+  }
+
+  return { wishlist, wishlistFailed, liked, like, toggleWishlist };
+}
+
 export default function App() {
   const [signedIn, setSignedIn] = useState(isSignedIn());
+  const [registering, setRegistering] = useState(false);
   const [view, setView] = useState('recommendations');
+  const activity = useActivity(signedIn);
 
   if (!signedIn) {
+    const enter = () => { setView('recommendations'); setRegistering(false); setSignedIn(true); };
     return (
       <main className="shell">
-        <SignIn onSignedIn={() => { setView('recommendations'); setSignedIn(true); }} />
+        {registering
+          ? <Register onSignedIn={enter} onCancel={() => setRegistering(false)} />
+          : <SignIn onSignedIn={enter} onRegister={() => setRegistering(true)} />}
       </main>
     );
   }
@@ -66,7 +124,7 @@ export default function App() {
         ))}
       </nav>
 
-      <Component />
+      <Component activity={activity} />
     </main>
   );
 }

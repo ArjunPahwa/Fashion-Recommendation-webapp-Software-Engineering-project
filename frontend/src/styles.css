@@ -162,3 +162,7 @@ table.policies code { font-size: 13px; }
   font-size: 12px;
   text-align: center;
 }
+
+.card .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.card .actions button[aria-pressed="true"] { font-weight: 600; }
+.card .refused { color: var(--error-ink); font-size: 13px; margin: 4px 0 0; }

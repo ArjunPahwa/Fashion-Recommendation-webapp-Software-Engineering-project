@@ -66,3 +66,43 @@ export function setPolicyEnabled(id, enabled, version) {
     body: { enabled, version },
   });
 }
+
+export function register(email, password) {
+  return request('/api/auth/register', {
+    method: 'POST',
+    body: { email, password },
+  });
+}
+
+// LIKE and WISHLIST are the two interactions this UI can honestly produce.
+// VIEW needs a product page and PURCHASE a checkout, and there is neither.
+function interact(productId, kind) {
+  return request('/api/me/interactions', {
+    method: 'POST',
+    body: { productId, kind },
+  });
+}
+
+export function like(productId) {
+  return interact(productId, 'LIKE');
+}
+
+export function addToWishlist(productId) {
+  return interact(productId, 'WISHLIST');
+}
+
+export function removeFromWishlist(productId) {
+  return request(`/api/me/wishlist/${encodeURIComponent(productId)}`, { method: 'DELETE' });
+}
+
+export function wishlist() {
+  return request('/api/me/wishlist');
+}
+
+export function preferences() {
+  return request('/api/me/preferences');
+}
+
+export function setPreferences(body) {
+  return request('/api/me/preferences', { method: 'PUT', body });
+}

@@ -71,3 +71,15 @@ export function routes(table) {
     return typeof answer === 'function' ? answer(options) : answer;
   });
 }
+
+/** What App passes every view: nothing liked, an empty wishlist. */
+export function activity(overrides = {}) {
+  return {
+    wishlist: [],
+    wishlistFailed: false,
+    liked: new Set(),
+    like: vi.fn(),
+    toggleWishlist: vi.fn(),
+    ...overrides,
+  };
+}

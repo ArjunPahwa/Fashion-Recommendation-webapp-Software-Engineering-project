@@ -1,9 +1,9 @@
-import ProductImage from './ProductImage.jsx';
+import ProductCard from './ProductCard.jsx';
 import { useEffect, useState } from 'react';
 import { recommendations } from '../api.js';
 import { isAdmin } from '../session.js';
 
-export default function Recommendations() {
+export default function Recommendations({ activity }) {
   const [result, setResult] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -46,12 +46,7 @@ export default function Recommendations() {
         : (
           <div className="grid">
             {items.map((item, index) => (
-              <article className="card" key={item.id}>
-                <p className="rank">#{index + 1}</p>
-                <ProductImage productId={item.id} name={item.name} />
-                <h3>{item.name}</h3>
-                <p className="meta">{item.productGroup} · {item.colourGroup}</p>
-              </article>
+              <ProductCard key={item.id} product={item} activity={activity} rank={index + 1} />
             ))}
           </div>
         )}
