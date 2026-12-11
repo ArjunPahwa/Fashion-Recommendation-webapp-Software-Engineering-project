@@ -290,7 +290,8 @@ public class RecommendationOrchestrator {
                     candidate.productId(),
                     new Candidate.Product(
                             product.productType(), product.productGroup(),
-                            product.colourGroup(), product.department(), product.available(),
+                            product.colourGroup(), product.department(), product.indexGroup(),
+                            product.available(),
                             customer.purchasedProductIds().contains(candidate.productId()),
                             customer.wishlistedProductIds().contains(candidate.productId())),
                     candidate.provenance(),
@@ -304,7 +305,8 @@ public class RecommendationOrchestrator {
                 new EvaluationContext.User(
                         customer.interactionCount(), customer.daysSinceLastPurchase(),
                         customer.topProductGroup(), customer.isNew(),
-                        customer.preferredColour(), customer.preferredProductGroup()),
+                        customer.preferredColour(), customer.preferredProductGroup(),
+                        customer.shoppingFor(), customer.age()),
                 new EvaluationContext.Request(seasonNow(), EvaluationContext.RequestType.HOMEPAGE));
     }
 

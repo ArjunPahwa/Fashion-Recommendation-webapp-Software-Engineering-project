@@ -41,6 +41,10 @@ public class Product {
 
     private String department;
 
+    /** Ladieswear, Menswear, Divided, Baby/Children or Sport, from the dataset. */
+    @Column(name = "index_group")
+    private String indexGroup;
+
     @Column(name = "detail_description")
     private String detailDescription;
 
@@ -92,6 +96,10 @@ public class Product {
         return department;
     }
 
+    public String getIndexGroup() {
+        return indexGroup;
+    }
+
     public String getDetailDescription() {
         return detailDescription;
     }
@@ -122,6 +130,10 @@ public class Product {
 
     void setDepartment(String department) {
         this.department = department;
+    }
+
+    void setIndexGroup(String indexGroup) {
+        this.indexGroup = indexGroup;
     }
 
     void setDetailDescription(String detailDescription) {

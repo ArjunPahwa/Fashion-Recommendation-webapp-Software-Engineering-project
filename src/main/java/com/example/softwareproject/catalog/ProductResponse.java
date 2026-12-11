@@ -15,6 +15,7 @@ public record ProductResponse(
         String productGroup,
         String colourGroup,
         String department,
+        String indexGroup,
         boolean available,
         int purchaseCount) {
 
@@ -22,6 +23,7 @@ public record ProductResponse(
         return new ProductResponse(
                 product.getId(), product.getName(), product.getProductType(),
                 product.getProductGroup(), product.getColourGroup(),
-                product.getDepartment(), product.isAvailable(), product.getPurchaseCount());
+                product.getDepartment(), product.getIndexGroup(), product.isAvailable(),
+                product.getPurchaseCount());
     }
 }

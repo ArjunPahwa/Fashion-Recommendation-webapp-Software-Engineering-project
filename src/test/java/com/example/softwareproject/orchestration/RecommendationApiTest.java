@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -204,6 +205,129 @@ class RecommendationApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("What a customer shops for reaches the policy engine on a real request")
+    void shoppingForReachesThePolicyEngine() throws Exception {
+        String email = unique("menswear");
+        String token = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        policies.save(new Policy("menswear-only", "Menswear shoppers see Menswear",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.USER_SHOPPING_FOR, Condition.Operator.EQ, "Menswear"),
+                        new Condition(ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NEQ, "Menswear")),
+                PolicyAction.exclude()));
+
+        mockMvc.perform(get("/api/recommendations?limit=" + RecommendationController.MAX_LIMIT)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.products[0].id").value(SECOND))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+    }
+
+    @Test
+    @DisplayName("The seeded Menswear policy arrives disabled and valid, and enabling it conditions a Menswear shopper")
+    void seededMenswearPolicy() throws Exception {
+        // Increment 9, step 5: the rule is a policy an administrator can see,
+        // switch on and switch off, not code in the orchestrator.
+        applyV12();
+        String admin = adminToken();
+        String email = unique("menswear");
+        String shopper = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        String all = "/api/recommendations?limit=" + RecommendationController.MAX_LIMIT;
+
+        mockMvc.perform(get("/api/admin/policies/menswear-only").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.usable").value(true))
+                .andExpect(jsonPath("$.type").value("HARD"))
+                .andExpect(jsonPath("$.definition.when.all[0].field").value("user.shopping_for"))
+                .andExpect(jsonPath("$.definition.when.all[1].field").value("product.index_group"));
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products[0].id").value(TOP));
+
+        mockMvc.perform(patch("/api/admin/policies/menswear-only/enabled")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"version\":0}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.products[0].id").value(TOP));
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products[0].id").value(SECOND))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+    }
+
+    @Test
+    @DisplayName("The second seeded policy excludes products whose index group is unknown (defect 51)")
+    void seededUnknownIndexGroupPolicy() throws Exception {
+        // A condition on a missing value is false, so menswear-only's NEQ
+        // keeps a product with no index group: on a catalogue imported before
+        // V11 it would exclude nothing. The author's fix: a NOT_EXISTS
+        // operator and a second seeded policy, enabled with the first.
+        applyV12();
+        jdbc.update("UPDATE product SET index_group = NULL WHERE id = ?", UNKNOWN_GROUP);
+        String admin = adminToken();
+        String email = unique("menswear-unknown");
+        String shopper = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        String all = "/api/recommendations?limit=" + RecommendationController.MAX_LIMIT;
+
+        mockMvc.perform(get("/api/admin/policies/menswear-only-unknown-group")
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.usable").value(true))
+                .andExpect(jsonPath("$.type").value("HARD"))
+                .andExpect(jsonPath("$.definition.when.all[1].op").value("NOT_EXISTS"));
+
+        enable(admin, "menswear-only");
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+
+        enable(admin, "menswear-only-unknown-group");
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 2))
+                .andExpect(jsonPath("$.products[?(@.id == '" + UNKNOWN_GROUP + "')]").isEmpty());
+    }
+
+    private static final String UNKNOWN_GROUP = "0000000001";
+
+    private void enable(String admin, String policyId) throws Exception {
+        mockMvc.perform(patch("/api/admin/policies/" + policyId + "/enabled")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"version\":0}"))
+                .andExpect(status().isOk());
+    }
+
+    /** Runs the migration's own SQL, as JobAdminApiTest does for V10. */
+    private void applyV12() throws java.io.IOException {
+        jdbc.execute(java.nio.file.Files.readString(java.nio.file.Path.of(
+                "src/main/resources/db/migration/V12__seed_menswear_policy.sql")));
+    }
+
+    @Test
+    @DisplayName("A customer's age reaches the policy engine on a real request")
+    void ageReachesThePolicyEngine() throws Exception {
+        String email = unique("young");
+        String token = registered(email);
+        jdbc.update("UPDATE customer SET age = 22 WHERE email = ?", email);
+        policies.save(new Policy("under-25-no-ladieswear", "Test rule",
+                Policy.Scope.CANDIDATE, Policy.Type.HARD, 10, true,
+                ConditionGroup.all(
+                        new Condition(ConditionField.USER_AGE, Condition.Operator.LT, 25),
+                        new Condition(ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.EQ, "Ladieswear")),
+                PolicyAction.exclude()));
+
+        mockMvc.perform(get("/api/recommendations?limit=" + RecommendationController.MAX_LIMIT)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.products[0].id").value(SECOND));
+    }
+
+    @Test
     @DisplayName("An overridden cap is shown to an admin and hidden from a customer")
     void overriddenCapsAreAdminOnly() throws Exception {
         // Same rule as the attribution rows: a policy that did nothing has to
@@ -309,7 +433,7 @@ class RecommendationApiTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s"}
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
         return tokenFor(email);
@@ -348,13 +472,16 @@ class RecommendationApiTest extends AbstractIntegrationTest {
             jdbc.update("""
                     INSERT INTO product (id, name, product_type, product_group,
                                          colour_group, department, detail_description,
-                                         available, purchase_count)
-                    VALUES (?, ?, 'Type', ?, 'Black', 'Dept', 'A product.', true, ?)
+                                         available, purchase_count, index_group)
+                    VALUES (?, ?, 'Type', ?, 'Black', 'Dept', 'A product.', true, ?, ?)
                     """,
                     String.format("%010d", number),
                     "Product " + number,
                     number == PRODUCTS ? "Garment Upper body" : "Garment Lower body",
-                    number);
+                    number,
+                    // The top product is the only Ladieswear one, for the
+                    // shopping-for tests' before and after.
+                    number == PRODUCTS ? "Ladieswear" : "Menswear");
         }
     }
 
@@ -371,11 +498,14 @@ class RecommendationApiTest extends AbstractIntegrationTest {
     }
 
     private String customerToken() throws Exception {
-        String email = unique("customer");
+        return registered(unique("customer"));
+    }
+
+    private String registered(String email) throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s"}
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
         return tokenFor(email);

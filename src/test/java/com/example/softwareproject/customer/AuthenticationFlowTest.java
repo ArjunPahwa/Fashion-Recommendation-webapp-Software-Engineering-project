@@ -147,7 +147,9 @@ class AuthenticationFlowTest extends AbstractIntegrationTest {
     private void register(String email) throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(email, PASSWORD)))
+                        .content("""
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
+                                """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
     }
 

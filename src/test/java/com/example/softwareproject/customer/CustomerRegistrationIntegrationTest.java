@@ -1,6 +1,7 @@
 package com.example.softwareproject.customer;
 
 import com.example.softwareproject.AbstractIntegrationTest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -80,10 +81,80 @@ class CustomerRegistrationIntegrationTest extends AbstractIntegrationTest {
 
     private ResultActions register(String email, String password, String role) throws Exception {
         String body = String.format(
-                "{\"email\":\"%s\",\"password\":\"%s\"%s}",
+                "{\"email\":\"%s\",\"password\":\"%s\",\"shoppingFor\":\"Ladieswear\"%s}",
                 email, password, role == null ? "" : ",\"role\":\"" + role + "\"");
+        return raw(body);
+    }
+
+    private ResultActions raw(String body) throws Exception {
         return http.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    // ---------------------------------------- shopping-for and age (increment 9)
+
+    private static String email() {
+        return "shopper-" + UUID.randomUUID() + "@example.com";
+    }
+
+    @Test
+    @DisplayName("Registration stores what the customer shops for, and their age")
+    void registrationStoresShoppingForAndAge() throws Exception {
+        String email = email();
+
+        raw("""
+                {"email":"%s","password":"valid-password-123","shoppingFor":"Menswear","age":30}
+                """.formatted(email)).andExpect(status().isCreated());
+
+        assertThat(jdbc.queryForObject("SELECT shopping_for FROM customer WHERE email = ?",
+                String.class, email)).isEqualTo("Menswear");
+        assertThat(jdbc.queryForObject("SELECT age FROM customer WHERE email = ?",
+                Integer.class, email)).isEqualTo(30);
+    }
+
+    @Test
+    @DisplayName("Age is optional, and absent is stored as null")
+    void ageIsOptional() throws Exception {
+        String email = email();
+
+        raw("""
+                {"email":"%s","password":"valid-password-123","shoppingFor":"Baby/Children"}
+                """.formatted(email)).andExpect(status().isCreated());
+
+        assertThat(jdbc.queryForObject("SELECT age FROM customer WHERE email = ?",
+                Integer.class, email)).isNull();
+    }
+
+    @Test
+    @DisplayName("Shopping-for is required, by the author's decision")
+    void shoppingForIsRequired() throws Exception {
+        raw("""
+                {"email":"%s","password":"valid-password-123"}
+                """.formatted(email()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.shoppingFor").exists());
+    }
+
+    @Test
+    @DisplayName("Shopping-for must be one of the five index groups")
+    void shoppingForMustBeAnIndexGroup() throws Exception {
+        raw("""
+                {"email":"%s","password":"valid-password-123","shoppingFor":"Unisex"}
+                """.formatted(email()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.shoppingFor").exists());
+    }
+
+    @Test
+    @DisplayName("Age outside 16 to 120 is refused")
+    void ageIsBounded() throws Exception {
+        for (int age : new int[] {15, 121}) {
+            raw("""
+                    {"email":"%s","password":"valid-password-123","shoppingFor":"Sport","age":%d}
+                    """.formatted(email(), age))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.details.age").exists());
+        }
     }
 }

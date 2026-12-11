@@ -142,6 +142,36 @@ class PolicyDefinitionCodecTest {
         assertEquals(PolicyAction.boost(0.20), result.definition().then());
     }
 
+    @Test
+    @DisplayName("The increment 9 fields are read by their wire names")
+    void shoppingForFieldsAreRead() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                {"when":{"all":[
+                   {"field":"user.shopping_for","op":"EQ","value":"Menswear"},
+                   {"field":"user.age","op":"GTE","value":18},
+                   {"field":"product.index_group","op":"NEQ","value":"Menswear"}]},
+                 "then":{"action":"EXCLUDE"}}
+                """);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(List.of(ConditionField.USER_SHOPPING_FOR, ConditionField.USER_AGE,
+                        ConditionField.PRODUCT_INDEX_GROUP),
+                result.definition().when().conditions().stream().map(Condition::field).toList());
+    }
+
+    @Test
+    @DisplayName("NOT_EXISTS is read by its wire name and written without a value")
+    void notExistsRoundTrips() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                {"when":{"all":[{"field":"product.index_group","op":"NOT_EXISTS"}]},
+                 "then":{"action":"EXCLUDE"}}
+                """);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(Condition.Operator.NOT_EXISTS, result.definition().when().conditions().get(0).operator());
+        assertTrue(!codec.write(result.definition()).contains("\"value\""));
+    }
+
     // ---------------------------------------------------------------- refusals
 
     @Test

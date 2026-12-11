@@ -51,6 +51,9 @@ final class ConditionEvaluator {
         if (condition.operator() == Condition.Operator.EXISTS) {
             return actual != null;
         }
+        if (condition.operator() == Condition.Operator.NOT_EXISTS) {
+            return actual == null;
+        }
         if (actual == null) {
             return false;
         }
@@ -67,6 +70,7 @@ final class ConditionEvaluator {
             case LT -> compareNumbers(actual, condition.value(), result -> result < 0);
             case LTE -> compareNumbers(actual, condition.value(), result -> result <= 0);
             case EXISTS -> true;
+            case NOT_EXISTS -> false;
         };
     }
 
@@ -87,6 +91,7 @@ final class ConditionEvaluator {
             case NOT_IN -> sources.stream().noneMatch(s -> asCollection(condition.value()).stream()
                     .anyMatch(expected -> equalValues(s.name(), expected)));
             case EXISTS -> !sources.isEmpty();
+            case NOT_EXISTS -> sources.isEmpty();
             default -> false;
         };
     }
@@ -120,6 +125,9 @@ final class ConditionEvaluator {
             case CONTEXT_REQUEST_TYPE -> request == null || request.requestType() == null
                     ? null : request.requestType().name();
 
+            case USER_SHOPPING_FOR -> user == null ? null : user.shoppingFor();
+            case USER_AGE -> user == null ? null : user.age();
+            case PRODUCT_INDEX_GROUP -> product == null ? null : product.indexGroup();
             case PRODUCT_TYPE -> product == null ? null : product.productType();
             case PRODUCT_GROUP -> product == null ? null : product.productGroup();
             case PRODUCT_COLOUR_GROUP -> product == null ? null : product.colourGroup();

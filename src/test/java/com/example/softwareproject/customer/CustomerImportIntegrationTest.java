@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -91,6 +92,79 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
         Customer imported = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
         assertNotNull(imported.getId(), "the key is the application's own UUID");
         assertEquals(CustomerRole.CUSTOMER, imported.getRole());
+    }
+
+    @Test
+    @DisplayName("An imported customer keeps their age and states nothing about what they shop for")
+    void importedCustomersKeepTheirAge() throws IOException {
+        // The author's decision (increment 9): shopping-for is a stated
+        // answer, and the dataset's customers never stated one. Storing a
+        // guess there would assert something nobody said.
+        writeCustomers();
+
+        customerImporter.importFrom(FIXTURES);
+
+        Customer imported = customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow();
+        assertEquals(34, imported.getAge());
+        assertNull(imported.getShoppingFor());
+    }
+
+    @Test
+    @DisplayName("Age is read by its column name, in the real fixture's order, and blank is null")
+    void ageIsReadByName() throws IOException {
+        // build_fixtures.py writes customer_id,club_member_status,age; reading
+        // age by position would read the membership status.
+        write("customers_subset.csv", """
+                customer_id,club_member_status,age
+                %s,ACTIVE,25
+                %s,ACTIVE,
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
+        writeInteractionsOnly();
+
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(25, customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getAge());
+        assertNull(customers.findBySourceCustomerId(SOURCE_TWO).orElseThrow().getAge());
+    }
+
+    @Test
+    @DisplayName("A re-import leaves an existing customer's age alone, so an age they stated survives (defect 52)")
+    void reimportLeavesAgeAlone() throws IOException {
+        // The author's decision: the dataset's age is a starting value,
+        // written when the import creates the customer. Afterwards the
+        // customer owns it: the demo account can change it in Preferences.
+        writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+        jdbc.update("UPDATE customer SET age = 40 WHERE source_customer_id = ?", SOURCE_ONE);
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,35,ACTIVE
+                %s,27,ACTIVE
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
+
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(40, customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getAge());
+    }
+
+    @Test
+    @DisplayName("A customer new to a re-import still gets the dataset's age")
+    void reimportSetsAgeOfNewCustomers() throws IOException {
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,35,ACTIVE
+                """.formatted(SOURCE_ONE));
+        writeInteractionsOnly();
+        customerImporter.importFrom(FIXTURES);
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,35,ACTIVE
+                %s,27,ACTIVE
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
+
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(27, customers.findBySourceCustomerId(SOURCE_TWO).orElseThrow().getAge());
     }
 
     @Test
@@ -409,7 +483,7 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"a-sufficiently-long-password"}
+                                {"email":"%s","password":"a-sufficiently-long-password","shoppingFor":"Ladieswear"}
                                 """.formatted(email)))
                 .andExpect(status().isCreated());
         String response = mockMvc.perform(post("/api/auth/login")
@@ -478,6 +552,14 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
                 2020-09-20,%s,p2,2026-12-01T00:00:00Z,PURCHASE
                 2020-09-22,%s,p2,2026-12-03T00:00:00Z,PURCHASE
                 """.formatted(SOURCE_ONE, SOURCE_ONE, SOURCE_TWO, SOURCE_TWO));
+    }
+
+    private void writeInteractionsOnly() throws IOException {
+        write("interactions.csv", """
+                t_dat,customer_id,article_id,occurred_at,kind
+                2020-09-20,%s,p1,2026-12-01T00:00:00Z,PURCHASE
+                2020-09-20,%s,p2,2026-12-01T00:00:00Z,PURCHASE
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
     }
 
     private void writeCustomersWithUnknownProducts() throws IOException {

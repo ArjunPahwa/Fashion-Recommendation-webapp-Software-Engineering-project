@@ -68,6 +68,8 @@ public class CustomerContextQueries {
                 interactionCount == null || interactionCount == 0,
                 customer == null ? null : customer.getPreferredColour(),
                 customer == null ? null : customer.getPreferredProductGroup(),
+                customer == null ? null : customer.getShoppingFor(),
+                customer == null ? null : customer.getAge(),
                 profiles.findById(customerId).map(CustomerProfile::getVector).orElse(null),
                 idsOf(customerId, "PURCHASE"),
                 idsOf(customerId, "WISHLIST"));
@@ -107,6 +109,8 @@ public class CustomerContextQueries {
             boolean isNew,
             String preferredColour,
             String preferredProductGroup,
+            String shoppingFor,
+            Integer age,
             float[] profileVector,
             Set<String> purchasedProductIds,
             Set<String> wishlistedProductIds) {

@@ -107,6 +107,6 @@ class EvidenceAndTemplateTest {
     }
 
     private static ProductResponse product(String id, String type, String group, String colour, String department) {
-        return new ProductResponse(id, "Product " + id, type, group, colour, department, true, 0);
+        return new ProductResponse(id, "Product " + id, type, group, colour, department, null, true, 0);
     }
 }

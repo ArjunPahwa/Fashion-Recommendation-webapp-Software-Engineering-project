@@ -75,8 +75,9 @@ export function login(email, password) {
   });
 }
 
-export function products({ page = 0, size = 20 } = {}) {
-  return request(`/api/products?page=${page}&size=${size}`);
+export function products({ page = 0, size = 20, indexGroup = null } = {}) {
+  const filter = indexGroup ? `&indexGroup=${encodeURIComponent(indexGroup)}` : '';
+  return request(`/api/products?page=${page}&size=${size}${filter}`);
 }
 
 export function recommendations({ limit = 20 } = {}) {
@@ -94,10 +95,17 @@ export function setPolicyEnabled(id, enabled, version) {
   });
 }
 
-export function register(email, password) {
+/**
+ * The answers to "what are you shopping for?": the dataset's five index
+ * groups, spelled as the backend validates them. Not gender: the dataset has
+ * none, and these groups are accurate to it.
+ */
+export const SHOPPING_FOR = ['Ladieswear', 'Menswear', 'Divided', 'Baby/Children', 'Sport'];
+
+export function register(email, password, shoppingFor, age) {
   return request('/api/auth/register', {
     method: 'POST',
-    body: { email, password },
+    body: { email, password, shoppingFor, age },
   });
 }
 

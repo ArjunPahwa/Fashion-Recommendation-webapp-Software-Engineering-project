@@ -163,12 +163,15 @@ name, so renaming a constant cannot invalidate stored policies.
 | `user.is_new` | BOOLEAN |
 | `user.preferred_colour` | STRING |
 | `user.preferred_product_group` | STRING |
+| `user.shopping_for` | STRING |
+| `user.age` | NUMBER |
 | `context.season` | ENUM (SPRING, SUMMER, AUTUMN, WINTER) |
 | `context.request_type` | ENUM (HOMEPAGE, SIMILAR_ITEM, WISHLIST) |
 | `product.product_group` | STRING |
 | `product.product_type` | STRING |
 | `product.colour_group` | STRING |
 | `product.department` | STRING |
+| `product.index_group` | STRING |
 | `product.available` | BOOLEAN |
 | `product.purchased_by_user` | BOOLEAN |
 | `product.in_wishlist` | BOOLEAN |
@@ -176,8 +179,9 @@ name, so renaming a constant cannot invalidate stored policies.
 | `candidate.source_rank` | NUMBER |
 | `candidate.source_score` | NUMBER |
 
-Eighteen fields. Adding one is a code change plus a registry entry plus a
-test. It is not configuration. This is the boundary that keeps the engine
+Twenty-one fields: the eighteen of the original specification, and three
+added in increment 9 (below). Adding one is a code change plus a registry
+entry plus a test. It is not configuration. This is the boundary that keeps the engine
 safe, and `ContextFieldTest` asserts the count so that the registry and this
 table cannot drift apart again — defect 8 was exactly that, a registry with
 fourteen entries against a specification that named sixteen, which no test
@@ -190,6 +194,34 @@ fields above them, which are all derived from what they did. They are STRING
 rather than ENUM: the values come from the catalogue's own colour and product
 group vocabulary, which the dataset defines and which no enum here should
 duplicate.
+
+**Shopping-for, age and index group (increment 9).** Scope added after the
+plan, by the author, because the recommender could not be conditioned on who
+the customer is. `user.shopping_for` is the customer's answer to "what are
+you shopping for?" at registration: one of the dataset's five index groups,
+Ladieswear, Menswear, Divided, Baby/Children and Sport, compared with
+`product.index_group`, which comes from `articles.csv`. It is deliberately
+not gender. The dataset has no gender, and the index groups are accurate to
+the data without storing a protected characteristic. `user.age` is stated and
+optional, 16 to 120: an attribute a policy can read, not a filter.
+
+Neither is applied in the orchestrator. Conditioning a customer's
+recommendations on what they shop for is a rule, and rules are policies: the
+seeded `menswear-only` policy (HARD, CANDIDATE) excludes every product whose
+index group is not Menswear when the customer shops for Menswear. Being a
+policy, it is visible, can be switched off, and is recorded in the
+attribution like any other. A customer who has not said is unaffected,
+because a condition on a null field is false. Every imported customer is in
+that position: they never stated one, and a value derived from purchases
+would assert something nobody said.
+
+The same null rule cuts the other way for products. A product with no index
+group is not "not Menswear" to `NEQ`: the condition is false and the product
+is kept. On a catalogue imported before V11 that is every product, so the
+hard exclusion would fail open (defect 51). V12 therefore seeds a second
+disabled policy, `menswear-only-unknown-group`, which uses `NOT_EXISTS` to
+exclude a Menswear shopper's products of unknown index group. It is two
+policies because groups cannot be nested; an administrator enables both.
 
 A stated preference cannot feed the visual source — a colour is not an
 embedding — so the alternative was to apply it directly in the ranking code.
@@ -220,6 +252,7 @@ rather than matching everything.
 | `IN`, `NOT_IN` | STRING, ENUM, NUMBER (value is an array) |
 | `GT`, `GTE`, `LT`, `LTE` | NUMBER |
 | `EXISTS` | all types (value omitted) |
+| `NOT_EXISTS` | all types (value omitted). Added in increment 9 (defect 51): the only condition that matches a missing value |
 
 ### 3.4 Actions
 
@@ -364,7 +397,7 @@ must document.
 | 7 | Policy disabled | Never evaluated; cannot appear in attribution |
 | 8 | All sources disabled by policy | Floor to `POPULARITY` |
 | 9 | All candidates excluded | Empty recommendation list with a reason code — not an error, and not a silent fallback |
-| 10 | Condition references a null product attribute | Condition evaluates false (except `EXISTS`, which returns false). Never throws |
+| 10 | Condition references a null product attribute | Condition evaluates false (`EXISTS` too), except `NOT_EXISTS`, which is true. Never throws |
 
 Rule 10 deserves emphasis: a null attribute must not throw and must not make a
 policy match. H&M product metadata has nulls, so this path will be exercised.
@@ -445,6 +478,7 @@ Written before implementation. Each row is at least one test.
 | Enabled | Disabled policy that would exclude | Candidate survives, no attribution row |
 | Nulls | Condition on a null `colour_group` | False, no exception |
 | Nulls | `EXISTS` on a null attribute | False |
+| Nulls | `NOT_EXISTS` on a null attribute | True: the product is excluded |
 | Determinism | Same inputs, 100 runs | Identical ordered output |
 | Determinism | Policies supplied in shuffled order, 100 permutations | Identical ordered output |
 | Tie-break | Two candidates, equal final score | Ordered by `productId` ascending |
@@ -467,7 +501,7 @@ Written before implementation. Each row is at least one test.
 | Codec | The worked example in section 3, parsed as written | Accepted |
 | Validator | `product.available GT 5` | Rejected on write |
 | Validator | Negative BOOST value | Rejected on write |
-| Validator | `EXISTS` carrying a value | Rejected on write |
+| Validator | `EXISTS` or `NOT_EXISTS` carrying a value | Rejected on write |
 | Validator | Empty condition group | Rejected on write as `when.empty` |
 | Validator | `CANDIDATE` scope with `DISABLE_SOURCE` action | Rejected on write |
 | Validator | `PRE_RETRIEVAL` scope referencing `product.*` | Rejected on write |

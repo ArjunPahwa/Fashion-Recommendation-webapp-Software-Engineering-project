@@ -18,6 +18,8 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -127,6 +129,7 @@ public class CustomerImporter {
         requireFile(interactionFile);
 
         List<String> sourceIds = readCustomerIds(customerFile);
+        Map<String, Integer> ages = readAges(customerFile);
         History history = readInteractions(interactionFile, new HashSet<>(sourceIds));
 
         // One hash for every imported row. The plaintext is a value generated
@@ -137,9 +140,19 @@ public class CustomerImporter {
 
         List<Customer> imported = new ArrayList<>(sourceIds.size());
         for (String sourceId : sourceIds) {
-            imported.add(customers.findBySourceCustomerId(sourceId)
-                    .orElseGet(() -> customers.save(Customer.imported(
-                            sourceId, emailFor(sourceId), unusableHash))));
+            Customer customer = customers.findBySourceCustomerId(sourceId).orElse(null);
+            if (customer == null) {
+                customer = Customer.imported(sourceId, emailFor(sourceId), unusableHash);
+                // The dataset's age is a starting value, written only when
+                // the import creates the customer. Afterwards the customer
+                // owns it: the demo account can change it in Preferences,
+                // and a re-import must not undo that (defect 52, the
+                // author's decision). shopping_for is never set here: these
+                // customers never stated one (increment 9).
+                customer.recordAge(ages.get(sourceId));
+                customer = customers.save(customer);
+            }
+            imported.add(customer);
         }
 
         applyDemoAccount(imported);
@@ -214,6 +227,31 @@ public class CustomerImporter {
      * between concurrent imports.
      */
     private record History(Map<String, List<CustomerInteraction>> byCustomer, int skipped) {
+    }
+
+    /**
+     * Each customer's age, read by column name: build_fixtures.py writes
+     * customer_id,club_member_status,age, and reading by position would read
+     * the membership status. A blank age is absent, not zero.
+     */
+    private Map<String, Integer> readAges(Path file) {
+        List<String[]> rows = readCsv(file, "customer_id");
+        String[] header;
+        try (var lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            header = lines.findFirst().orElseThrow().split(",", -1);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read " + file, e);
+        }
+        int column = Arrays.asList(header).indexOf("age");
+        if (column < 0) {
+            throw new IllegalStateException(file.getFileName() + " has no age column");
+        }
+        Map<String, Integer> ages = new HashMap<>();
+        for (String[] row : rows) {
+            String value = column < row.length ? row[column].trim() : "";
+            ages.put(row[0], value.isEmpty() ? null : Integer.valueOf(value));
+        }
+        return ages;
     }
 
     private List<String> readCustomerIds(Path file) {

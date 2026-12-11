@@ -361,6 +361,55 @@ area) and matches what the backend says.
 **Verification:** frontend 75 tests, 0 failures; Java 447, 0 failures;
 the production build compiles.
 
+## Restyle
+
+At the author's request, after the defects: "beautify the css and make it
+look good and modern". The author chose to add it to this pull request
+rather than a separate one. Only `styles.css` changed: no markup, no
+library, no web fonts, still the one hand-written stylesheet.
+
+The direction was the assistant's, for the author to confirm or change:
+an editorial look for a fashion catalogue. That means a warm neutral page,
+white cards with soft shadows, a serif for headings, pill-shaped controls,
+and a black primary button with a terracotta accent for focus and the
+pressed wishlist state. Every colour, radius and shadow is a custom
+property at the top of the file. The layout collapses to one column below
+720 px, and animation is switched off under `prefers-reduced-motion`.
+
+Checked in the browser as a customer: Recommendations, the product page,
+Wishlist, Preferences and sign-in. The Jobs and Policies screens were not
+seen, because they need an administrator sign-in; they are left for the
+author's click-through. Frontend 75 tests, 0 failures; the build compiles.
+
+## Dark mode
+
+At the author's request. The author chose how it is switched on: it follows
+the system setting by default, and the header has a Light, Dark or System
+choice that is remembered on the device.
+
+`theme.js` resolves the choice and writes `data-theme` on `<html>`. While
+the choice is System it keeps following the system's setting as it
+changes. The stylesheet has two palettes of the same custom properties, and
+nothing outside them names a colour: the restyle's few hard-coded colours
+became properties.
+
+Failing tests first: `50680c4` (6 failing), then the implementation.
+
+**Assistant decisions, for the author to confirm:**
+
+1. The choice is stored in `localStorage`, unlike the token, which is in
+   `sessionStorage`. A theme is a preference of the device, not of a
+   sign-in, and there is nothing in it to protect.
+2. An unknown stored value falls back to System. A browser that cannot
+   report a preference gets light.
+3. The choice is a drop-down beside "Signed in as", so it appears only once
+   signed in. The sign-in page still follows the system.
+
+**Checked in the browser:** dark on Recommendations, the product page and
+Preferences. Dark is kept across a reload. Set back to System, the page
+followed the pane's dark setting. Frontend 81 tests, 0 failures; the build
+compiles.
+
 ## Still open
 
 - Phase 3 clicked through in the browser as administrator, by the author.

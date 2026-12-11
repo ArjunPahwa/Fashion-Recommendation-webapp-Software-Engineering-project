@@ -185,6 +185,30 @@ class PolicyValidatorTest {
     }
 
     @Test
+    @DisplayName("NOT_EXISTS must not carry a value, as EXISTS must not")
+    void notExistsWithValueIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "not-exists-with-value", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NOT_EXISTS, "Menswear")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.value.forbidden"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("NOT_EXISTS with no value is accepted")
+    void notExistsWithoutValueIsAccepted() {
+        ValidationResult result = validator.validate(policy(
+                "not-exists-index-group", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NOT_EXISTS, null)),
+                PolicyAction.exclude()));
+
+        assertTrue(result.isValid(), result.codes().toString());
+    }
+
+    @Test
     @DisplayName("An operator other than EXISTS requires a value")
     void missingValueIsRejected() {
         ValidationResult result = validator.validate(policy(
@@ -260,6 +284,30 @@ class PolicyValidatorTest {
                 PolicyAction.exclude()));
 
         assertTrue(result.hasCode("condition.field.scopeIncompatible"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("A pre-retrieval policy may not reference a product's index group")
+    void preRetrievalReferencingIndexGroupIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "pre-index-group", Policy.Scope.PRE_RETRIEVAL, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.EQ, "Menswear")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.field.scopeIncompatible"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("Age is a number: comparing it with text is rejected")
+    void ageComparedWithTextIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "age-text", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.USER_AGE, Condition.Operator.LT, "thirty")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.value.type"), result.codes().toString());
     }
 
     @Test

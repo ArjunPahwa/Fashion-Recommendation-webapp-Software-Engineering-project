@@ -80,4 +80,10 @@ public class CatalogQueries {
                 .map(ProductResponse::from)
                 .toList();
     }
+
+    public List<ProductResponse> oneProductPerGroupIn(String indexGroup) {
+        return repository.oneProductPerGroupIn(indexGroup).stream()
+                .map(ProductResponse::from)
+                .toList();
+    }
 }

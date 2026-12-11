@@ -26,9 +26,18 @@ public record Candidate(
             String productGroup,
             String colourGroup,
             String department,
+            String indexGroup,
             boolean available,
             boolean purchasedByUser,
             boolean inWishlist) {
+
+        /** A product whose index group is not known. */
+        public Product(String productType, String productGroup, String colourGroup,
+                       String department, boolean available, boolean purchasedByUser,
+                       boolean inWishlist) {
+            this(productType, productGroup, colourGroup, department, null,
+                    available, purchasedByUser, inWishlist);
+        }
     }
 
     public record SourceHit(Source source, int rank, double rawScore) {
