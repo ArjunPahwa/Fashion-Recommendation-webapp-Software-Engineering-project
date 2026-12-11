@@ -120,7 +120,9 @@ final class ConditionEvaluator {
             case CONTEXT_REQUEST_TYPE -> request == null || request.requestType() == null
                     ? null : request.requestType().name();
 
-            case USER_SHOPPING_FOR, USER_AGE, PRODUCT_INDEX_GROUP -> null;
+            case USER_SHOPPING_FOR -> user == null ? null : user.shoppingFor();
+            case USER_AGE -> user == null ? null : user.age();
+            case PRODUCT_INDEX_GROUP -> product == null ? null : product.indexGroup();
             case PRODUCT_TYPE -> product == null ? null : product.productType();
             case PRODUCT_GROUP -> product == null ? null : product.productGroup();
             case PRODUCT_COLOUR_GROUP -> product == null ? null : product.colourGroup();
