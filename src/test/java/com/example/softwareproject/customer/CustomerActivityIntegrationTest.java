@@ -96,14 +96,17 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"preferredColour":"Black","preferredProductGroup":"Dresses"}
+                                {"preferredColour":"Black","preferredProductGroup":"Dresses",
+                                 "shoppingFor":"Sport","age":41}
                                 """))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/me/preferences").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.preferredColour").value("Black"))
-                .andExpect(jsonPath("$.preferredProductGroup").value("Dresses"));
+                .andExpect(jsonPath("$.preferredProductGroup").value("Dresses"))
+                .andExpect(jsonPath("$.shoppingFor").value("Sport"))
+                .andExpect(jsonPath("$.age").value(41));
     }
 
     @Test
@@ -121,6 +124,42 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("What a customer shops for is read back from registration")
+    void shoppingForIsReadBack() throws Exception {
+        String token = newCustomer();
+
+        mockMvc.perform(get("/api/me/preferences").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.shoppingFor").value("Ladieswear"))
+                .andExpect(jsonPath("$.age").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Shopping-for can be changed but not removed: it is required, as at registration")
+    void shoppingForCannotBeRemoved() throws Exception {
+        String token = newCustomer();
+
+        mockMvc.perform(put("/api/me/preferences")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"preferredColour\":\"Black\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.shoppingFor").exists());
+    }
+
+    @Test
+    @DisplayName("An age outside 16 to 120 is refused on the preferences screen too")
+    void preferencesAgeIsBounded() throws Exception {
+        String token = newCustomer();
+
+        mockMvc.perform(put("/api/me/preferences")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shoppingFor\":\"Sport\",\"age\":12}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.age").exists());
+    }
+
+    @Test
     @DisplayName("One customer's preferences do not affect another's")
     void preferencesArePerCustomer() throws Exception {
         String first = newCustomer();
@@ -129,7 +168,7 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(put("/api/me/preferences")
                         .header("Authorization", "Bearer " + first)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"preferredColour\":\"Black\"}"))
+                        .content("{\"preferredColour\":\"Black\",\"shoppingFor\":\"Ladieswear\"}"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/me/preferences").header("Authorization", "Bearer " + second))
@@ -358,6 +397,31 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
                 first);
     }
 
+    @Test
+    @DisplayName("Onboarding shows a shopper products from the index group they shop for")
+    void onboardingFollowsShoppingFor() throws Exception {
+        // The author's decision: without it a Menswear shopper is shown
+        // Ladieswear, likes it, and the Menswear policy then excludes every
+        // candidate VISUAL finds. The policy remains the only thing that
+        // removes products from recommendations.
+        String token = newCustomer();
+        jdbc.update("UPDATE product SET index_group = 'Ladieswear'");
+        jdbc.update("UPDATE product SET index_group = 'Menswear' WHERE product_group = 'Garment Lower body'");
+        mockMvc.perform(put("/api/me/preferences")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shoppingFor\":\"Menswear\"}"))
+                .andExpect(status().isOk());
+
+        String sample = mockMvc.perform(get("/api/onboarding/products")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(sample.contains("Garment Lower body") && !sample.contains("Garment Upper body"), sample);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     @Autowired
@@ -454,7 +518,7 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s"}
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
         String response = mockMvc.perform(post("/api/auth/login")

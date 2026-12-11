@@ -5,9 +5,13 @@ import Register from '../views/Register.jsx';
 import { created, fail, ok, routes } from './http.js';
 import * as session from '../session.js';
 
-async function fillIn(email, password) {
+async function fillIn(email, password, { shoppingFor = 'Ladieswear', age = '' } = {}) {
   await userEvent.type(screen.getByLabelText(/email/i), email);
   await userEvent.type(screen.getByLabelText(/password/i), password);
+  await userEvent.selectOptions(screen.getByLabelText(/shopping for/i), shoppingFor);
+  if (age) {
+    await userEvent.type(screen.getByLabelText(/age/i), age);
+  }
   await userEvent.click(screen.getByRole('button', { name: /create account/i }));
 }
 
@@ -76,5 +80,46 @@ describe('Register', () => {
     expect(alert).toHaveTextContent(/account was created/i);
     expect(alert).not.toHaveTextContent(/could not be created/i);
     expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it('asks what the customer is shopping for, offering the five index groups', () => {
+    // Not gender: the dataset has none, and these groups are accurate to it.
+    vi.stubGlobal('fetch', vi.fn());
+
+    render(<Register onSignedIn={vi.fn()} onCancel={vi.fn()} />);
+
+    const options = [...screen.getByLabelText(/shopping for/i).querySelectorAll('option')]
+      .map((option) => option.value).filter(Boolean);
+    expect(options).toEqual(['Ladieswear', 'Menswear', 'Divided', 'Baby/Children', 'Sport']);
+  });
+
+  it('sends what the customer shops for and their age', async () => {
+    const fetch = routes({
+      'POST /api/auth/register': created({ id: 'c1', email: 'new@example.invalid', role: 'CUSTOMER' }),
+      'POST /api/auth/login': ok({ token: 'fresh', role: 'CUSTOMER' }),
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    render(<Register onSignedIn={vi.fn()} onCancel={vi.fn()} />);
+    await fillIn('new@example.invalid', 'a-long-enough-password', { shoppingFor: 'Menswear', age: '30' });
+
+    const [, options] = fetch.mock.calls.find(([url]) => url === '/api/auth/register');
+    expect(JSON.parse(options.body)).toEqual({
+      email: 'new@example.invalid', password: 'a-long-enough-password', shoppingFor: 'Menswear', age: 30,
+    });
+  });
+
+  it('sends a blank age as no age', async () => {
+    const fetch = routes({
+      'POST /api/auth/register': created({ id: 'c1', email: 'new@example.invalid', role: 'CUSTOMER' }),
+      'POST /api/auth/login': ok({ token: 'fresh', role: 'CUSTOMER' }),
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    render(<Register onSignedIn={vi.fn()} onCancel={vi.fn()} />);
+    await fillIn('new@example.invalid', 'a-long-enough-password', { shoppingFor: 'Sport' });
+
+    const [, options] = fetch.mock.calls.find(([url]) => url === '/api/auth/register');
+    expect(JSON.parse(options.body).age).toBeNull();
   });
 });

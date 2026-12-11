@@ -348,7 +348,7 @@ class RecommendationApiTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s"}
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
         return tokenFor(email);
@@ -420,7 +420,7 @@ class RecommendationApiTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"%s"}
+                                {"email":"%s","password":"%s","shoppingFor":"Ladieswear"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
         return tokenFor(email);
