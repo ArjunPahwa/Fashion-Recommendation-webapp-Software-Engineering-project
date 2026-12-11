@@ -169,9 +169,93 @@ sampler spreads across product groups, but not across colours, so every new
 profile starts with a pull towards black. The sampler is backend code and
 outside this phase.
 
+## Phase 3 — administrator depth
+
+Scope, from the author: jobs (list, enable and disable, edit the schedule,
+run now, run history with status and timings), policy create and edit, and
+the catalogue and customer imports from the admin screens. Tables and
+buttons, nothing more. Left out: anything §10 does not ask for, such as
+editing a job's retry settings or dependencies, which stay as seeded.
+
+### The author's decisions
+
+- **GET /api/admin/policies/{id} returns the definition.** No endpoint
+  returned a policy's `when`/`then`, but PUT needs the whole definition, so
+  an edit screen had nothing to start from. Options were: add the definition
+  to the single-policy GET (a backend change), edit without prefill (retype
+  the rule every time), or create only. The author chose the backend change.
+  The list still carries no definitions.
+- **The definition is entered as JSON in a text area.** The alternative, a
+  structured form with drop-downs, would copy the closed schema into React,
+  a second place that can disagree with the validator. With the text area
+  the backend validator is the only judge, and its violations are shown as
+  they come back.
+
+### Decisions the assistant made without asking
+
+For the author to confirm or overturn:
+
+1. **The definition is returned as stored, not parsed by the codec.**
+   `PolicyDetailResponse` reads the stored JSON into a plain tree, so a
+   policy that no longer validates is still returned in full. That is the
+   policy an administrator most needs to read. Field order follows the
+   database's `jsonb`, not the codec's canonical order.
+2. **The screen checks only that the text is JSON.** Anything that parses is
+   sent, and the validator decides. Text that does not parse is refused
+   without a request.
+3. **A new policy is created disabled by default**, with scope `CANDIDATE`,
+   type `SOFT` and priority 100 prefilled. Enabling is a separate,
+   deliberate act, as on the list.
+4. **Jobs, imports and history share one tab, "Jobs".** The import buttons
+   sit above the jobs table rather than on a tab of their own.
+5. **A job change sends the whole definition back as it was read**, with only
+   the changed field replaced and the version it was read at. A 409 is not
+   retried with the fresh version, for the reason the policy toggle already
+   gives: the change was decided against a definition that no longer exists.
+6. **A blank schedule is sent as `null`**, meaning "no schedule", which is
+   how the two import jobs are seeded.
+7. **Duration is `finishedAt − startedAt`**, shown in milliseconds; a run
+   that has not started or finished shows a dash. Queued time is shown
+   separately.
+8. **Both import buttons are disabled while either import runs.** The
+   backend refuses a second import of the same type with 409 (defect 36);
+   the screen also says so if it happens.
+
+### Verification
+
+Failing tests first: `703adc9` (2 failing Java tests; "the list still
+carries no definitions" passed already, as it should), then `b02dd75`;
+`cc72fa8` (18 failing frontend tests), then `9242244`.
+- **Frontend:** 61 tests, 0 failures. The production build compiles.
+- **Java:** 447 tests, 0 failures.
+
+**Against the running backend,** through the API the screens call (not
+through the screens themselves; see below):
+
+| Step | Result |
+|---|---|
+| List jobs | 3 jobs; the two imports disabled with no schedule, reconciliation enabled at `0 0 3 * * *` |
+| PUT reconciliation with the schedule "every night" | 400 `job_definition_rejected`, `cronExpression: not a valid cron expression: every night`: the shape the screen shows |
+| Run the disabled `CATALOGUE_IMPORT` | 409, a `SKIPPED` run with reason `DISABLED` |
+| Run reconciliation before the catalogue was reloaded | 202 `PENDING`; attempt 1 failed with "No catalogue has been imported yet", attempt 2 succeeded after the import, 2,009 customers, 17.5 s |
+| Import the catalogue | 4,982 products read and written, 4,982 vectors loaded |
+| GET one policy | 200 with its definition |
+| Create a policy naming `product.margin` | 400 `policy_rejected`, `when.all[0].field: unknown field product.margin; the field registry is closed` |
+
+**Not verified in the browser.** Signing the browser in as the
+administrator would have meant handling the administrator's credentials or
+token, which the assistant does not do. The screens are covered by the
+component tests and their requests by the run above; the author's own
+click-through as administrator is still to do.
+
+**Observed, not changed.** The reconciliation run retried after the
+restart because the catalogue vectors live only in memory (defect 42's
+area): its first attempt failed until the catalogue was re-imported. The
+retry did what the scheduler specifies.
+
 ## Still open
 
-- Phase 3.
+- Phase 3 clicked through in the browser as administrator, by the author.
 - Explanations in the frontend, disabled for now by the author.
 - §3a as a recorded deviation from the proposal: proposal line 157 says
   "incremental". Queued by the author on 2026-12-10.
