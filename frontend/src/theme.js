@@ -1,7 +1,7 @@
 /**
- * Light or dark. The author's choice: follow the operating system by default,
- * with an explicit Light or Dark in the header that is remembered on this
- * device. The resolved theme is written to <html data-theme>, which is all
+ * Light or dark. The author's choice: dark by default (increment 9; it
+ * followed the operating system before), with System, Light or Dark in the
+ * header, remembered on this device. The resolved theme is written to <html data-theme>, which is all
  * the stylesheet reads.
  *
  * localStorage rather than sessionStorage, unlike the token: a theme is a
@@ -15,15 +15,11 @@ let watched = null;
 
 export function preference() {
   const stored = localStorage.getItem(KEY);
-  return CHOICES.includes(stored) ? stored : 'system';
+  return CHOICES.includes(stored) ? stored : 'dark';
 }
 
 export function setPreference(choice) {
-  if (choice === 'system') {
-    localStorage.removeItem(KEY);
-  } else {
-    localStorage.setItem(KEY, choice);
-  }
+  localStorage.setItem(KEY, choice);
   applyTheme();
 }
 
