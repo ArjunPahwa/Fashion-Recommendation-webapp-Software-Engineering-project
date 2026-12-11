@@ -259,6 +259,49 @@ class RecommendationApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
     }
 
+    @Test
+    @DisplayName("The second seeded policy excludes products whose index group is unknown (defect 51)")
+    void seededUnknownIndexGroupPolicy() throws Exception {
+        // A condition on a missing value is false, so menswear-only's NEQ
+        // keeps a product with no index group: on a catalogue imported before
+        // V11 it would exclude nothing. The author's fix: a NOT_EXISTS
+        // operator and a second seeded policy, enabled with the first.
+        applyV12();
+        jdbc.update("UPDATE product SET index_group = NULL WHERE id = ?", UNKNOWN_GROUP);
+        String admin = adminToken();
+        String email = unique("menswear-unknown");
+        String shopper = registered(email);
+        jdbc.update("UPDATE customer SET shopping_for = 'Menswear' WHERE email = ?", email);
+        String all = "/api/recommendations?limit=" + RecommendationController.MAX_LIMIT;
+
+        mockMvc.perform(get("/api/admin/policies/menswear-only-unknown-group")
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.usable").value(true))
+                .andExpect(jsonPath("$.type").value("HARD"))
+                .andExpect(jsonPath("$.definition.when.all[1].op").value("NOT_EXISTS"));
+
+        enable(admin, "menswear-only");
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 1));
+
+        enable(admin, "menswear-only-unknown-group");
+        mockMvc.perform(get(all).header("Authorization", "Bearer " + shopper))
+                .andExpect(jsonPath("$.products.length()").value(PRODUCTS - 2))
+                .andExpect(jsonPath("$.products[?(@.id == '" + UNKNOWN_GROUP + "')]").isEmpty());
+    }
+
+    private static final String UNKNOWN_GROUP = "0000000001";
+
+    private void enable(String admin, String policyId) throws Exception {
+        mockMvc.perform(patch("/api/admin/policies/" + policyId + "/enabled")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"version\":0}"))
+                .andExpect(status().isOk());
+    }
+
     /** Runs the migration's own SQL, as JobAdminApiTest does for V10. */
     private void applyV12() throws java.io.IOException {
         jdbc.execute(java.nio.file.Files.readString(java.nio.file.Path.of(

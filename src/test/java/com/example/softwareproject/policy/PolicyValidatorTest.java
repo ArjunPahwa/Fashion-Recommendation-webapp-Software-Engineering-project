@@ -185,6 +185,30 @@ class PolicyValidatorTest {
     }
 
     @Test
+    @DisplayName("NOT_EXISTS must not carry a value, as EXISTS must not")
+    void notExistsWithValueIsRejected() {
+        ValidationResult result = validator.validate(policy(
+                "not-exists-with-value", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NOT_EXISTS, "Menswear")),
+                PolicyAction.exclude()));
+
+        assertTrue(result.hasCode("condition.value.forbidden"), result.codes().toString());
+    }
+
+    @Test
+    @DisplayName("NOT_EXISTS with no value is accepted")
+    void notExistsWithoutValueIsAccepted() {
+        ValidationResult result = validator.validate(policy(
+                "not-exists-index-group", Policy.Scope.CANDIDATE, Policy.Type.HARD,
+                ConditionGroup.all(condition(
+                        ConditionField.PRODUCT_INDEX_GROUP, Condition.Operator.NOT_EXISTS, null)),
+                PolicyAction.exclude()));
+
+        assertTrue(result.isValid(), result.codes().toString());
+    }
+
+    @Test
     @DisplayName("An operator other than EXISTS requires a value")
     void missingValueIsRejected() {
         ValidationResult result = validator.validate(policy(

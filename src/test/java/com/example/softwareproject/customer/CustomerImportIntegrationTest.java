@@ -128,9 +128,33 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("A re-import brings an imported customer's age up to date")
-    void reimportUpdatesAge() throws IOException {
+    @DisplayName("A re-import leaves an existing customer's age alone, so an age they stated survives (defect 52)")
+    void reimportLeavesAgeAlone() throws IOException {
+        // The author's decision: the dataset's age is a starting value,
+        // written when the import creates the customer. Afterwards the
+        // customer owns it: the demo account can change it in Preferences.
         writeCustomers();
+        customerImporter.importFrom(FIXTURES);
+        jdbc.update("UPDATE customer SET age = 40 WHERE source_customer_id = ?", SOURCE_ONE);
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,35,ACTIVE
+                %s,27,ACTIVE
+                """.formatted(SOURCE_ONE, SOURCE_TWO));
+
+        customerImporter.importFrom(FIXTURES);
+
+        assertEquals(40, customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getAge());
+    }
+
+    @Test
+    @DisplayName("A customer new to a re-import still gets the dataset's age")
+    void reimportSetsAgeOfNewCustomers() throws IOException {
+        write("customers_subset.csv", """
+                customer_id,age,club_member_status
+                %s,35,ACTIVE
+                """.formatted(SOURCE_ONE));
+        writeInteractionsOnly();
         customerImporter.importFrom(FIXTURES);
         write("customers_subset.csv", """
                 customer_id,age,club_member_status
@@ -140,7 +164,7 @@ class CustomerImportIntegrationTest extends AbstractIntegrationTest {
 
         customerImporter.importFrom(FIXTURES);
 
-        assertEquals(35, customers.findBySourceCustomerId(SOURCE_ONE).orElseThrow().getAge());
+        assertEquals(27, customers.findBySourceCustomerId(SOURCE_TWO).orElseThrow().getAge());
     }
 
     @Test

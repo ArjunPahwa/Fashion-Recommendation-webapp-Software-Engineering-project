@@ -191,6 +191,21 @@ class CandidatePolicyEvaluationTest {
         assertEquals(1, result.ranked().size());
     }
 
+    @Test
+    @DisplayName("NOT_EXISTS on a null attribute is true: a missing value can be matched (defect 51)")
+    void notExistsOnNullAttributeIsTrue() {
+        Policy policy = hard("exclude-without-colour", 10,
+                ConditionGroup.all(new Condition(
+                        ConditionField.PRODUCT_COLOUR_GROUP,
+                        Condition.Operator.NOT_EXISTS, null)));
+
+        CandidateEvaluation result = evaluator.evaluate(
+                List.of(candidateWithNullColour("P1", 0.5), candidate("P2", 0.4, "Dresses", "Black")),
+                List.of(policy), SUMMER_HOMEPAGE);
+
+        assertEquals(List.of("P2"), result.rankedProductIds());
+    }
+
     // ----------------------------------------------------------- determinism
 
     @Test

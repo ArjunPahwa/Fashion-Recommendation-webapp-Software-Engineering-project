@@ -159,6 +159,19 @@ class PolicyDefinitionCodecTest {
                 result.definition().when().conditions().stream().map(Condition::field).toList());
     }
 
+    @Test
+    @DisplayName("NOT_EXISTS is read by its wire name and written without a value")
+    void notExistsRoundTrips() {
+        PolicyDefinitionCodec.ParseResult result = codec.read("""
+                {"when":{"all":[{"field":"product.index_group","op":"NOT_EXISTS"}]},
+                 "then":{"action":"EXCLUDE"}}
+                """);
+
+        assertTrue(result.ok(), result.codes().toString());
+        assertEquals(Condition.Operator.NOT_EXISTS, result.definition().when().conditions().get(0).operator());
+        assertTrue(!codec.write(result.definition()).contains("\"value\""));
+    }
+
     // ---------------------------------------------------------------- refusals
 
     @Test
