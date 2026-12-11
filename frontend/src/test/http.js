@@ -126,3 +126,19 @@ export function sent(fetch, method, path) {
     .filter(([url, options = {}]) => url.split('?')[0] === path && (options.method ?? 'GET') === method)
     .map(([, options = {}]) => (options.body === undefined ? undefined : JSON.parse(options.body)));
 }
+
+/**
+ * A response that arrives only when the test says so, for asserting what the
+ * screen does while a request is in flight.
+ */
+export function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { answer: () => promise, resolve };
+}
+
+/** Answers each call with the next response in turn, repeating the last. */
+export function inTurn(...responses) {
+  let call = 0;
+  return () => responses[Math.min(call++, responses.length - 1)];
+}

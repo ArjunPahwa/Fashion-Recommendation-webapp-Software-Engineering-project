@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Jobs from '../views/Jobs.jsx';
-import { fail, job, ok, routes, run, sent } from './http.js';
+import { deferred, fail, inTurn, job, ok, routes, run, sent } from './http.js';
 import { signIn } from '../session.js';
 
 const IMPORT = job({ name: 'CATALOGUE_IMPORT', cronExpression: null, enabled: false, version: 0 });
@@ -174,5 +174,120 @@ describe('Jobs', () => {
     await userEvent.click(await screen.findByRole('button', { name: /import customers/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/already running/i);
+  });
+
+  // ---- the backend's own words (defects 45 to 48)
+
+  it('keeps an unsaved schedule when Enabled is ticked', async () => {
+    // Defect 45: the toggle saves only enabled, so the typed schedule is
+    // still the administrator's, not the server's.
+    serve({
+      'PUT /api/admin/jobs/PROFILE_RECONCILIATION': ok({ ...RECONCILE, enabled: false, version: 5 }),
+    });
+
+    render(<Jobs />);
+    const reconcile = await row('PROFILE_RECONCILIATION');
+    await userEvent.clear(reconcile.getByLabelText(/schedule/i));
+    await userEvent.type(reconcile.getByLabelText(/schedule/i), '0 30 2 * * *');
+    await userEvent.click(reconcile.getByRole('checkbox', { name: /enable/i }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/saved/i);
+    expect(reconcile.getByLabelText(/schedule/i)).toHaveValue('0 30 2 * * *');
+  });
+
+  it('disables a row\'s controls while its change is in flight', async () => {
+    // Defect 46: a second click would send the same version and come back
+    // as a conflict the administrator caused.
+    const put = deferred();
+    serve({ 'PUT /api/admin/jobs/CATALOGUE_IMPORT': put.answer });
+
+    render(<Jobs />);
+    const catalogue = await row('CATALOGUE_IMPORT');
+    await userEvent.click(catalogue.getByRole('checkbox', { name: /enable/i }));
+
+    expect(catalogue.getByRole('checkbox', { name: /enable/i })).toBeDisabled();
+    expect(catalogue.getByRole('button', { name: /run now/i })).toBeDisabled();
+    expect(catalogue.getByRole('button', { name: /save schedule/i })).toBeDisabled();
+
+    put.resolve(ok({ ...IMPORT, enabled: true, version: 1 }));
+    expect(await catalogue.findByRole('checkbox', { name: /enable/i })).toBeEnabled();
+  });
+
+  it('disables Run now while the trigger is in flight', async () => {
+    const post = deferred();
+    serve({ 'POST /api/admin/jobs/PROFILE_RECONCILIATION/runs': post.answer });
+
+    render(<Jobs />);
+    const reconcile = await row('PROFILE_RECONCILIATION');
+    await userEvent.click(reconcile.getByRole('button', { name: /run now/i }));
+
+    expect(reconcile.getByRole('button', { name: /run now/i })).toBeDisabled();
+    post.resolve({ ok: true, status: 202, text: async () => JSON.stringify(run({ status: 'PENDING' })) });
+    expect(await reconcile.findByRole('button', { name: /run now/i })).toBeEnabled();
+  });
+
+  it('shows the backend\'s conflict message and offers a reload that fetches the jobs again', async () => {
+    const fetch = serve({
+      'GET /api/admin/jobs': inTurn(ok([IMPORT, RECONCILE]), ok([{ ...IMPORT, enabled: true, version: 7 }, RECONCILE])),
+      'PUT /api/admin/jobs/CATALOGUE_IMPORT': fail(409, {
+        error: 'version_conflict', message: 'job CATALOGUE_IMPORT is at version 7, not 0',
+      }),
+    });
+
+    render(<Jobs />);
+    await userEvent.click((await row('CATALOGUE_IMPORT')).getByRole('checkbox', { name: /enable/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('job CATALOGUE_IMPORT is at version 7, not 0');
+    await userEvent.click(within(alert).getByRole('button', { name: /reload/i }));
+
+    expect(sent(fetch, 'GET', '/api/admin/jobs')).toHaveLength(2);
+    expect(await (await row('CATALOGUE_IMPORT')).findByRole('checkbox', { name: /enable/i })).toBeChecked();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names the field the backend rejected', async () => {
+    serve({
+      'PUT /api/admin/jobs/PROFILE_RECONCILIATION': fail(400, {
+        error: 'job_definition_rejected',
+        message: 'the job definition is not valid',
+        details: { cronExpression: 'not a valid cron expression: every night' },
+      }),
+    });
+
+    render(<Jobs />);
+    await userEvent.click((await row('PROFILE_RECONCILIATION')).getByRole('button', { name: /save schedule/i }));
+
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('cronExpression: not a valid cron expression: every night');
+  });
+
+  it('shows the backend\'s message when an import fails', async () => {
+    // The message names the missing fixture: the one actionable thing.
+    serve({
+      'POST /api/admin/catalog/import': fail(500, {
+        error: 'catalog_import_failed', message: 'products.csv not found under /data/catalog',
+      }),
+    });
+
+    render(<Jobs />);
+    await userEvent.click(await screen.findByRole('button', { name: /import catalogue/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('products.csv not found under /data/catalog');
+  });
+
+  it('reports the interactions a customer import skipped', async () => {
+    // Defect 48: the one count in the summary that reports lost data.
+    serve({
+      'POST /api/admin/customers/import': ok({
+        customersWritten: 2000, interactionsWritten: 53497, profilesWritten: 2000,
+        interactionsSkipped: 12, bprCandidatesWritten: 20000,
+      }),
+    });
+
+    render(<Jobs />);
+    await userEvent.click(await screen.findByRole('button', { name: /import customers/i }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/12 interactions skipped/);
   });
 });

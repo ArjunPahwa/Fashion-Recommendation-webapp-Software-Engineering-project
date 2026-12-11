@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Policies from '../views/Policies.jsx';
-import { ok, fail, policy } from './http.js';
+import { deferred, fail, inTurn, ok, policy, routes } from './http.js';
 import { signIn } from '../session.js';
 
 describe('Policies', () => {
@@ -75,5 +75,44 @@ describe('Policies', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/reload|changed|someone else/i);
     expect(screen.getByLabelText(/enable summer-dresses/i)).not.toBeChecked();
+  });
+
+  it('disables a policy\'s toggle while the change is in flight', async () => {
+    signIn({ token: 't', role: 'ADMIN' });
+    const patch = deferred();
+    vi.stubGlobal('fetch', routes({
+      'GET /api/admin/policies': ok([policy({ enabled: false, version: 0 })]),
+      'PATCH /api/admin/policies/summer-dresses/enabled': patch.answer,
+    }));
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByLabelText(/enable summer-dresses/i));
+
+    expect(screen.getByLabelText(/enable summer-dresses/i)).toBeDisabled();
+    patch.resolve(ok(policy({ enabled: true, version: 1 })));
+    expect(await screen.findByLabelText(/enable summer-dresses/i)).toBeEnabled();
+  });
+
+  it('after a conflict, offers a reload that fetches the policies again', async () => {
+    signIn({ token: 't', role: 'ADMIN' });
+    const fetch = routes({
+      'GET /api/admin/policies': inTurn(
+        ok([policy({ enabled: false, version: 0 })]),
+        ok([policy({ enabled: true, version: 1 })]),
+      ),
+      'PATCH /api/admin/policies/summer-dresses/enabled': fail(409, {
+        error: 'version_conflict', message: 'policy summer-dresses is at version 1, not 0',
+      }),
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByLabelText(/enable summer-dresses/i));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('policy summer-dresses is at version 1, not 0');
+    await userEvent.click(within(alert).getByRole('button', { name: /reload/i }));
+
+    expect(await screen.findByLabelText(/enable summer-dresses/i)).toBeChecked();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

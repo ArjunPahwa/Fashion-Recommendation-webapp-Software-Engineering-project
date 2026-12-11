@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Policies from '../views/Policies.jsx';
-import { created, fail, ok, policy, routes, sent } from './http.js';
+import { created, deferred, fail, inTurn, ok, policy, routes, sent } from './http.js';
 import { signIn } from '../session.js';
 
 const RULE = {
@@ -133,5 +133,89 @@ describe('Policy create and edit', () => {
 
     expect(screen.queryByLabelText(/definition/i)).not.toBeInTheDocument();
     expect(sent(fetch, 'POST', '/api/admin/policies')).toHaveLength(0);
+  });
+
+  // ---- the backend's own words (defects 43, 46, 47)
+
+  it('sends a blank priority as no value, not as zero', async () => {
+    // Defect 43: Number('') is 0, and priority 0 runs ahead of every policy.
+    // The view invents no default; the backend rejects the missing value.
+    const fetch = serve({
+      'POST /api/admin/policies': fail(400, {
+        error: 'validation_failed', message: 'The request contains invalid values',
+        details: { priority: 'must not be null' },
+      }),
+    });
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /new policy/i }));
+    await userEvent.type(screen.getByLabelText(/^id$/i), 'x');
+    await userEvent.type(screen.getByLabelText(/^name$/i), 'x');
+    await userEvent.clear(screen.getByLabelText(/priority/i));
+    await typeJson(screen.getByLabelText(/definition/i), RULE);
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    expect(sent(fetch, 'POST', '/api/admin/policies')[0].priority).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('priority: must not be null');
+  });
+
+  it('shows each violation\'s code as well as its path and message', async () => {
+    serve({
+      'POST /api/admin/policies': fail(400, {
+        error: 'policy_rejected',
+        violations: [{ path: 'then.value', code: 'definition.outOfRange', message: 'must be between -1 and 1' }],
+      }),
+    });
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /new policy/i }));
+    await userEvent.type(screen.getByLabelText(/^id$/i), 'x');
+    await userEvent.type(screen.getByLabelText(/^name$/i), 'x');
+    await typeJson(screen.getByLabelText(/definition/i), RULE);
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('then.value: must be between -1 and 1');
+    expect(alert).toHaveTextContent('definition.outOfRange');
+  });
+
+  it('disables Save while the save is in flight', async () => {
+    const post = deferred();
+    serve({ 'POST /api/admin/policies': post.answer });
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /new policy/i }));
+    await userEvent.type(screen.getByLabelText(/^id$/i), 'x');
+    await userEvent.type(screen.getByLabelText(/^name$/i), 'x');
+    await typeJson(screen.getByLabelText(/definition/i), RULE);
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    expect(screen.getByRole('button', { name: /^save/i })).toBeDisabled();
+    post.resolve(fail(500));
+    expect(await screen.findByRole('button', { name: /^save/i })).toBeEnabled();
+  });
+
+  it('on a conflict, shows the backend\'s message and reloads the stored policy on request', async () => {
+    const fetch = serve({
+      'GET /api/admin/policies/summer-dresses': inTurn(
+        ok({ ...policy({ version: 3 }), definition: RULE }),
+        ok({ ...policy({ version: 4, priority: 70 }), definition: RULE }),
+      ),
+      'PUT /api/admin/policies/summer-dresses': fail(409, {
+        error: 'version_conflict', message: 'policy summer-dresses is at version 4, not 3',
+      }),
+    });
+
+    render(<Policies />);
+    await userEvent.click(await screen.findByRole('button', { name: /edit summer-dresses/i }));
+    await screen.findByLabelText(/definition/i);
+    await userEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('policy summer-dresses is at version 4, not 3');
+    await userEvent.click(within(alert).getByRole('button', { name: /reload/i }));
+
+    expect(await screen.findByDisplayValue('70')).toBeInTheDocument();
+    expect(sent(fetch, 'GET', '/api/admin/policies/summer-dresses')).toHaveLength(2);
   });
 });
