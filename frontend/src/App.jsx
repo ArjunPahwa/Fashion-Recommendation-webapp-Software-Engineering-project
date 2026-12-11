@@ -11,6 +11,7 @@ import Onboarding from './views/Onboarding.jsx';
 import ProductDetail from './views/ProductDetail.jsx';
 import * as api from './api.js';
 import { isAdmin, isSignedIn, role, signOut } from './session.js';
+import { preference, setPreference } from './theme.js';
 
 // No router. Views switched by state are enough for this many views, and it
 // keeps a dependency out of a frontend whose whole job is to demonstrate the
@@ -71,6 +72,22 @@ function useActivity(signedIn) {
   return { wishlist, wishlistFailed, liked, like, toggleWishlist };
 }
 
+function ThemeChoice() {
+  const [choice, setChoice] = useState(preference);
+  return (
+    <select
+      className="theme"
+      aria-label="Theme"
+      value={choice}
+      onChange={(event) => { setPreference(event.target.value); setChoice(event.target.value); }}
+    >
+      <option value="system">System theme</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  );
+}
+
 export default function App() {
   const [signedIn, setSignedIn] = useState(isSignedIn());
   const [registering, setRegistering] = useState(false);
@@ -128,6 +145,7 @@ export default function App() {
         <span className="who">
           Signed in as {role()?.toLowerCase()}
           {' '}
+          <ThemeChoice />
           <button
             className="plain"
             type="button"

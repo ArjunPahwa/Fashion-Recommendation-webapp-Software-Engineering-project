@@ -93,4 +93,20 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: /^jobs$/i })).toBeInTheDocument();
   });
+
+  it('offers a theme choice in the header, which applies and is remembered', async () => {
+    signIn({ token: 't', role: 'CUSTOMER' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok({
+      products: [], sourcesUsed: [], sourcesEmpty: [], degraded: false, reason: null,
+    })));
+
+    render(<App />);
+    const choice = await screen.findByRole('combobox', { name: /theme/i });
+    expect(choice).toHaveValue('system');
+
+    await userEvent.selectOptions(choice, 'dark');
+
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('theme')).toBe('dark');
+  });
 });
