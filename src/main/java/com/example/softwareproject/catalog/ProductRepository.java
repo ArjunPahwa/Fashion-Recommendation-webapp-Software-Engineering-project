@@ -31,6 +31,15 @@ public interface ProductRepository extends JpaRepository<Product, String> {
             """, nativeQuery = true)
     List<Product> oneProductPerGroup();
 
+    /** As oneProductPerGroup, within one index group (increment 9). */
+    @Query(value = """
+            SELECT DISTINCT ON (product_group) *
+            FROM product
+            WHERE product_group IS NOT NULL AND available AND index_group = :indexGroup
+            ORDER BY product_group ASC, id ASC
+            """, nativeQuery = true)
+    List<Product> oneProductPerGroupIn(String indexGroup);
+
     /**
      * The most purchased products, most first.
      *

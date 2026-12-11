@@ -96,6 +96,8 @@ public class CustomerActivityService {
     public PreferencesResponse setPreferences(UUID customerId, PreferencesRequest request) {
         Customer customer = require(customerId);
         customer.statePreferences(request.preferredColour(), request.preferredProductGroup());
+        customer.stateShoppingFor(request.shoppingFor());
+        customer.recordAge(request.age());
         return PreferencesResponse.of(customers.save(customer));
     }
 

@@ -29,6 +29,8 @@ public class CustomerRegistrationService {
 
         Customer customer = Customer.register(
                 normalizedEmail, passwordEncoder.encode(request.password()));
+        customer.stateShoppingFor(request.shoppingFor());
+        customer.recordAge(request.age());
 
         try {
             return RegistrationResponse.from(customers.saveAndFlush(customer));

@@ -379,6 +379,8 @@ class CustomerActivityIntegrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("The onboarding sample spans product groups and is the same every time")
     void onboardingSampleIsDiverseAndDeterministic() throws Exception {
+        // These fixture products carry no index group, so the customer's own
+        // group has nothing to show and the whole catalogue is sampled.
         String token = newCustomer();
 
         String first = mockMvc.perform(get("/api/onboarding/products")
