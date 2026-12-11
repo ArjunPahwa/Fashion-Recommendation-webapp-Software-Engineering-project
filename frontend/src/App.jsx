@@ -6,6 +6,7 @@ import Recommendations from './views/Recommendations.jsx';
 import Wishlist from './views/Wishlist.jsx';
 import Preferences from './views/Preferences.jsx';
 import Policies from './views/Policies.jsx';
+import Jobs from './views/Jobs.jsx';
 import Onboarding from './views/Onboarding.jsx';
 import ProductDetail from './views/ProductDetail.jsx';
 import * as api from './api.js';
@@ -20,6 +21,7 @@ const VIEWS = {
   wishlist: { label: 'Wishlist', Component: Wishlist, adminOnly: false },
   preferences: { label: 'Preferences', Component: Preferences, adminOnly: false },
   policies: { label: 'Policies', Component: Policies, adminOnly: true },
+  jobs: { label: 'Jobs', Component: Jobs, adminOnly: true },
 };
 
 /**

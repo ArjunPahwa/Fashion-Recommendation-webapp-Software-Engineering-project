@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { policies as loadPolicies, setPolicyEnabled, ApiError } from '../api.js';
+import PolicyEditor from './PolicyEditor.jsx';
 
 export default function Policies() {
   const [rows, setRows] = useState(null);
   const [problem, setProblem] = useState(null);
+  // undefined: no editor open; null: a new policy; an id: editing that one.
+  const [editing, setEditing] = useState(undefined);
 
   useEffect(() => {
     let live = true;
@@ -40,9 +43,31 @@ export default function Policies() {
       : <p>Loading policies…</p>;
   }
 
+  function saved(row) {
+    setRows((current) => {
+      const others = current.filter((candidate) => candidate.id !== row.id);
+      return [...others, row].sort((a, b) => a.id.localeCompare(b.id));
+    });
+    setEditing(undefined);
+  }
+
   return (
     <>
       {problem && <p role="alert">{problem}</p>}
+      {editing === undefined
+        ? (
+          <p>
+            <button className="plain" type="button" onClick={() => setEditing(null)}>New policy</button>
+          </p>
+        )
+        : (
+          <PolicyEditor
+            key={editing ?? 'new'}
+            editing={editing}
+            onSaved={saved}
+            onCancel={() => setEditing(undefined)}
+          />
+        )}
       {rows.length === 0
         ? <p role="status">No policies yet.</p>
         : (
@@ -54,6 +79,7 @@ export default function Policies() {
                 <th>Type</th>
                 <th>Priority</th>
                 <th>Enabled</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -88,6 +114,16 @@ export default function Policies() {
                       checked={row.enabled}
                       onChange={() => toggle(row)}
                     />
+                  </td>
+                  <td>
+                    <button
+                      className="plain"
+                      type="button"
+                      aria-label={`Edit ${row.id}`}
+                      onClick={() => setEditing(row.id)}
+                    >
+                      Edit
+                    </button>
                   </td>
                 </tr>
               ))}

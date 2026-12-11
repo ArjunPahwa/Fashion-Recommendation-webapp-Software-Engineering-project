@@ -120,3 +120,41 @@ export function product(id) {
 export function onboardingProducts() {
   return request('/api/onboarding/products');
 }
+
+// ---------------------------------------------------------- administration
+
+export function jobs() {
+  return request('/api/admin/jobs');
+}
+
+export function updateJob(name, body) {
+  return request(`/api/admin/jobs/${encodeURIComponent(name)}`, { method: 'PUT', body });
+}
+
+export function triggerJob(name) {
+  return request(`/api/admin/jobs/${encodeURIComponent(name)}/runs`, { method: 'POST' });
+}
+
+export function jobRuns(name) {
+  return request(`/api/admin/jobs/${encodeURIComponent(name)}/runs`);
+}
+
+export function importCatalogue() {
+  return request('/api/admin/catalog/import', { method: 'POST' });
+}
+
+export function importCustomers() {
+  return request('/api/admin/customers/import', { method: 'POST' });
+}
+
+export function policy(id) {
+  return request(`/api/admin/policies/${encodeURIComponent(id)}`);
+}
+
+export function createPolicy(body) {
+  return request('/api/admin/policies', { method: 'POST', body });
+}
+
+export function updatePolicy(id, body) {
+  return request(`/api/admin/policies/${encodeURIComponent(id)}`, { method: 'PUT', body });
+}
