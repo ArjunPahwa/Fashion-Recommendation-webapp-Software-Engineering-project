@@ -30,6 +30,7 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: /catalogue/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /recommendations/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /policies/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^jobs$/i })).not.toBeInTheDocument();
   });
 
   it('gives an admin all three views', async () => {
@@ -80,5 +81,16 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: /^wishlist$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^preferences$/i })).toBeInTheDocument();
+  });
+
+  it('gives an admin the jobs screen', async () => {
+    signIn({ token: 't', role: 'ADMIN' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok({
+      products: [], sourcesUsed: [], sourcesEmpty: [], degraded: false, reason: null,
+    })));
+
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: /^jobs$/i })).toBeInTheDocument();
   });
 });

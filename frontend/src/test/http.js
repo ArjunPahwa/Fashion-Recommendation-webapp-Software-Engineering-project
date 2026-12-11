@@ -83,3 +83,46 @@ export function activity(overrides = {}) {
     ...overrides,
   };
 }
+
+/** A job definition as /api/admin/jobs returns it. */
+export function job(overrides = {}) {
+  return {
+    name: 'PROFILE_RECONCILIATION',
+    cronExpression: '0 0 3 * * *',
+    enabled: true,
+    dependsOn: null,
+    maxAttempts: 3,
+    backoffSeconds: 60,
+    maxDurationMs: 60000,
+    lastSucceededAt: null,
+    version: 4,
+    ...overrides,
+  };
+}
+
+/** One run as /api/admin/jobs/{name}/runs returns it. */
+export function run(overrides = {}) {
+  return {
+    id: 'r1',
+    jobName: 'PROFILE_RECONCILIATION',
+    status: 'SUCCEEDED',
+    attempt: 1,
+    triggerType: 'MANUAL',
+    triggeredBy: 'admin',
+    queuedAt: '2026-12-11T10:00:00Z',
+    startedAt: '2026-12-11T10:00:01Z',
+    finishedAt: '2026-12-11T10:00:02.250Z',
+    nextAttemptAt: null,
+    reason: null,
+    message: null,
+    itemsProcessed: 2000,
+    ...overrides,
+  };
+}
+
+/** The requests a routes() fake received for one method and path, bodies parsed. */
+export function sent(fetch, method, path) {
+  return fetch.mock.calls
+    .filter(([url, options = {}]) => url.split('?')[0] === path && (options.method ?? 'GET') === method)
+    .map(([, options = {}]) => (options.body === undefined ? undefined : JSON.parse(options.body)));
+}
