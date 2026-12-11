@@ -14,6 +14,33 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What the backend said about a failed request, as lines to show.
+ *
+ * The screens show the backend's own words: a policy violation's path, code
+ * and message; a rejected field's name and reason; an error's message. A
+ * screen that maps an error to text of its own asserts something the backend
+ * did not say (defects 43 to 48). The fallback is used only when the response
+ * carries nothing to show, and then names the status or the error code.
+ */
+export function problemsOf(error, fallback) {
+  if (!(error instanceof ApiError)) {
+    return [fallback];
+  }
+  const body = error.body !== null && typeof error.body === 'object' ? error.body : {};
+  if (Array.isArray(body.violations) && body.violations.length > 0) {
+    return body.violations.map((violation) => `${violation.path}: ${violation.message} (${violation.code})`);
+  }
+  const details = Object.entries(body.details ?? {}).map(([field, message]) => `${field}: ${message}`);
+  if (details.length > 0) {
+    return body.message ? [body.message, ...details] : details;
+  }
+  if (body.message) {
+    return [body.message];
+  }
+  return [body.error ? `${fallback} (${body.error})` : `${fallback} (HTTP ${error.status})`];
+}
+
 async function request(path, options = {}) {
   const headers = { ...(options.headers ?? {}) };
   const bearer = token();

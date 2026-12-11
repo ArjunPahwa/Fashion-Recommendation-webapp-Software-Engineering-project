@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  ApiError, importCatalogue, importCustomers, jobRuns, jobs as loadJobs, triggerJob, updateJob,
+  ApiError, importCatalogue, importCustomers, jobRuns, jobs as loadJobs, problemsOf, triggerJob, updateJob,
 } from '../api.js';
 
 // PUT replaces a definition, so every field not being changed is sent back as
@@ -42,21 +42,31 @@ export default function Jobs() {
   const [notice, setNotice] = useState(null);
   const [history, setHistory] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Jobs with a request in flight. Their controls are disabled, so a second
+  // click cannot send the same version and come back as a conflict the
+  // administrator caused (defect 46).
+  const [pending, setPending] = useState(() => new Set());
+  const [stale, setStale] = useState(false);
 
-  useEffect(() => {
+  function load() {
     let live = true;
     loadJobs()
       .then((result) => {
         if (!live) return;
         setRows(result);
         setSchedules(Object.fromEntries(result.map((row) => [row.name, row.cronExpression ?? ''])));
+        setProblem(null);
+        setStale(false);
       })
       .catch(() => { if (live) setProblem('The jobs could not be loaded.'); });
     return () => { live = false; };
-  }, []);
+  }
+
+  useEffect(load, []);
 
   function say(message) {
     setProblem(null);
+    setStale(false);
     setNotice(message);
   }
 
@@ -65,37 +75,54 @@ export default function Jobs() {
     setProblem(message);
   }
 
-  async function update(row, changes) {
+  async function whilePending(name, action) {
+    setPending((current) => new Set(current).add(name));
     try {
-      const saved = await updateJob(row.name, definitionOf(row, changes));
-      setRows((current) => current.map((candidate) => (candidate.name === saved.name ? saved : candidate)));
-      setSchedules((current) => ({ ...current, [saved.name]: saved.cronExpression ?? '' }));
-      say(`${saved.name} saved.`);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        // Not retried with the fresh version: the change was decided against
-        // a definition that no longer exists.
-        complain(`${row.name} was changed by someone else. Reload before changing it.`);
-      } else if (error instanceof ApiError && error.status === 400 && error.body?.details) {
-        complain(`${row.name} was not saved: ${Object.values(error.body.details).join('; ')}`);
-      } else {
-        complain(`${row.name} could not be changed.`);
-      }
+      await action();
+    } finally {
+      setPending((current) => {
+        const next = new Set(current);
+        next.delete(name);
+        return next;
+      });
     }
   }
 
-  async function runNow(row) {
-    try {
-      const queued = await triggerJob(row.name);
-      say(`${row.name}: run queued (${queued.status}).`);
-    } catch (error) {
-      // 409 carries the SKIPPED run, whose reason says why nothing was queued.
-      if (error instanceof ApiError && error.status === 409 && error.body?.reason) {
-        complain(`${row.name} was not queued: ${error.body.reason}.`);
-      } else {
-        complain(`${row.name} could not be run.`);
+  function update(row, changes) {
+    return whilePending(row.name, async () => {
+      try {
+        const saved = await updateJob(row.name, definitionOf(row, changes));
+        setRows((current) => current.map((candidate) => (candidate.name === saved.name ? saved : candidate)));
+        // Only a schedule change resets the schedule box. Ticking Enabled
+        // must not throw away a schedule typed and not yet saved (defect 45).
+        if ('cronExpression' in changes) {
+          setSchedules((current) => ({ ...current, [saved.name]: saved.cronExpression ?? '' }));
+        }
+        say(`${saved.name} saved.`);
+      } catch (error) {
+        complain(problemsOf(error, `${row.name} could not be changed`).join(' '));
+        // Not retried with the fresh version: the change was decided against
+        // a definition that no longer exists. A reload lets the administrator
+        // decide again.
+        setStale(error instanceof ApiError && error.status === 409);
       }
-    }
+    });
+  }
+
+  function runNow(row) {
+    return whilePending(row.name, async () => {
+      try {
+        const queued = await triggerJob(row.name);
+        say(`${row.name}: run queued (${queued.status}).`);
+      } catch (error) {
+        // 409 carries the SKIPPED run, whose reason says why nothing was queued.
+        if (error instanceof ApiError && error.status === 409 && error.body?.reason) {
+          complain(`${row.name} was not queued: ${error.body.reason}.`);
+        } else {
+          complain(problemsOf(error, `${row.name} could not be run`).join(' '));
+        }
+      }
+    });
   }
 
   async function showHistory(row) {
@@ -111,11 +138,9 @@ export default function Jobs() {
     try {
       say(`${label} imported: ${report(await action())}.`);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        complain('An import is already running. Try again when it has finished.');
-      } else {
-        complain(`The ${label.toLowerCase()} import failed.`);
-      }
+      // The backend's message: for a failed catalogue import it names the
+      // missing file, and for a 409 it says an import is already running.
+      complain(problemsOf(error, `The ${label.toLowerCase()} import failed`).join(' '));
     } finally {
       setBusy(false);
     }
@@ -123,7 +148,17 @@ export default function Jobs() {
 
   return (
     <>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && (
+        <p role="alert">
+          {problem}
+          {stale && (
+            <>
+              {' '}
+              <button type="button" className="plain" onClick={load}>Reload</button>
+            </>
+          )}
+        </p>
+      )}
       {notice && <p role="status">{notice}</p>}
 
       <section className="admin-section">
@@ -145,6 +180,7 @@ export default function Jobs() {
           disabled={busy}
           onClick={() => runImport('Customers', importCustomers,
             (summary) => `${summary.customersWritten} customers, ${summary.interactionsWritten} interactions, `
+              + `${summary.interactionsSkipped} interactions skipped, `
               + `${summary.profilesWritten} profiles, ${summary.bprCandidatesWritten} BPR candidates`)}
         >
           Import customers
@@ -182,6 +218,7 @@ export default function Jobs() {
                     <button
                       type="button"
                       className="plain"
+                      disabled={pending.has(row.name)}
                       onClick={() => {
                         const text = (schedules[row.name] ?? '').trim();
                         update(row, { cronExpression: text.length === 0 ? null : text });
@@ -195,12 +232,20 @@ export default function Jobs() {
                       type="checkbox"
                       aria-label={`Enable ${row.name}`}
                       checked={row.enabled}
+                      disabled={pending.has(row.name)}
                       onChange={() => update(row, { enabled: !row.enabled })}
                     />
                   </td>
                   <td>{when(row.lastSucceededAt)}</td>
                   <td>
-                    <button type="button" className="plain" onClick={() => runNow(row)}>Run now</button>
+                    <button
+                      type="button"
+                      className="plain"
+                      disabled={pending.has(row.name)}
+                      onClick={() => runNow(row)}
+                    >
+                      Run now
+                    </button>
                     {' '}
                     <button type="button" className="plain" onClick={() => showHistory(row)}>History</button>
                   </td>

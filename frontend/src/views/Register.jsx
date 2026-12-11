@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { login, register } from '../api.js';
+import { login, problemsOf, register } from '../api.js';
 import { signIn } from '../session.js';
 
 /**
@@ -19,19 +19,22 @@ export default function Register({ onSignedIn, onCancel }) {
     setBusy(true);
     try {
       await register(email, password);
+    } catch (error) {
+      // The API's own words: it states its rules correctly (a password's
+      // limit is 72 UTF-8 bytes, not characters), so they are not restated.
+      setProblem(problemsOf(error, 'The account could not be created').join(' '));
+      setBusy(false);
+      return;
+    }
+    // Registered. Whatever happens now, the account exists, and saying
+    // otherwise would send the user back here into a duplicate-email error
+    // (defect 44).
+    try {
       const response = await login(email, password);
       signIn({ token: response.token, role: response.role });
       onSignedIn();
-    } catch (error) {
-      // 409 is the API's own answer, so naming it gives nothing away that
-      // the API does not already say. 400 is RegistrationRequest's rules.
-      if (error.status === 409) {
-        setProblem('That email is already registered. Sign in instead.');
-      } else if (error.status === 400) {
-        setProblem('Use a valid email and a password of 12 to 72 characters.');
-      } else {
-        setProblem('The account could not be created.');
-      }
+    } catch {
+      setProblem('Your account was created, but signing in failed. Go back to sign in and use it there.');
     } finally {
       setBusy(false);
     }

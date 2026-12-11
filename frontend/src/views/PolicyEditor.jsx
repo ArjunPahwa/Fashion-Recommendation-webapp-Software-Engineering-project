@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, createPolicy, policy as loadPolicy, updatePolicy } from '../api.js';
+import { ApiError, createPolicy, policy as loadPolicy, problemsOf, updatePolicy } from '../api.js';
 
 const SCOPES = ['PRE_RETRIEVAL', 'CANDIDATE', 'POST_RANKING'];
 const TYPES = ['HARD', 'SOFT'];
@@ -20,13 +20,17 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
     : null);
   const [version, setVersion] = useState(null);
   const [problems, setProblems] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [stale, setStale] = useState(false);
 
-  useEffect(() => {
+  function load() {
     if (creating) return undefined;
     let live = true;
     loadPolicy(editing)
       .then((stored) => {
         if (!live) return;
+        setProblems([]);
+        setStale(false);
         setVersion(stored.version);
         setForm({
           id: stored.id,
@@ -40,7 +44,9 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
       })
       .catch(() => { if (live) setProblems([`${editing} could not be loaded.`]); });
     return () => { live = false; };
-  }, [creating, editing]);
+  }
+
+  useEffect(load, [creating, editing]);
 
   function field(key) {
     return (event) => {
@@ -62,17 +68,26 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
       name: form.name,
       scope: form.scope,
       type: form.type,
-      priority: Number(form.priority),
+      // A blank field is sent as no value, for the backend to reject. Number('')
+      // is 0, and priority 0 would run ahead of every other policy (defect 43).
+      priority: form.priority.trim() === '' ? null : Number(form.priority),
       enabled: form.enabled,
     };
     setProblems([]);
+    setSaving(true);
     try {
       const saved = creating
         ? await createPolicy({ id: form.id, ...common, definition })
         : await updatePolicy(form.id, { ...common, version, definition });
       onSaved(saved);
     } catch (error) {
-      setProblems(describe(error, creating));
+      setProblems(problemsOf(error, 'The policy could not be saved'));
+      // On a conflict while editing, the stored policy moved on. Reloading
+      // replaces this form with it: the edits were made against a rule that
+      // no longer exists, and are not resent with the fresh version.
+      setStale(!creating && error instanceof ApiError && error.status === 409);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -90,6 +105,7 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
           <ul className="violations">
             {problems.map((problem) => <li key={problem}>{problem}</li>)}
           </ul>
+          {stale && <button className="plain" type="button" onClick={load}>Reload</button>}
         </div>
       )}
       {creating && (
@@ -127,7 +143,7 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
         <textarea rows={12} spellCheck={false} value={form.definition} onChange={field('definition')} />
       </label>
       <div>
-        <button className="primary" type="submit">Save</button>
+        <button className="primary" type="submit" disabled={saving}>Save</button>
         {' '}
         <button className="plain" type="button" onClick={onCancel}>Cancel</button>
       </div>
@@ -135,21 +151,3 @@ export default function PolicyEditor({ editing, onSaved, onCancel }) {
   );
 }
 
-function describe(error, creating) {
-  if (!(error instanceof ApiError)) {
-    return ['The policy could not be saved.'];
-  }
-  const body = error.body ?? {};
-  if (error.status === 400 && Array.isArray(body.violations)) {
-    return body.violations.map((violation) => `${violation.path}: ${violation.message}`);
-  }
-  if (error.status === 400 && body.details) {
-    return Object.entries(body.details).map(([key, message]) => `${key}: ${message}`);
-  }
-  if (error.status === 409) {
-    return creating
-      ? ['A policy with that id already exists.']
-      : ['This policy was changed by someone else. Reload before saving.'];
-  }
-  return ['The policy could not be saved.'];
-}

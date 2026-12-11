@@ -167,7 +167,9 @@ describe('Jobs', () => {
   it('says when an import is already running', async () => {
     // Defect 36: a second import of a type is refused with 409.
     serve({
-      'POST /api/admin/customers/import': fail(409, { error: 'import_already_running' }),
+      'POST /api/admin/customers/import': fail(409, {
+        error: 'import_already_running', message: 'an import is already running',
+      }),
     });
 
     render(<Jobs />);
