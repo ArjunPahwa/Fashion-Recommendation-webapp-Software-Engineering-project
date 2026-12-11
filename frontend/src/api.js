@@ -74,8 +74,8 @@ export function register(email, password) {
   });
 }
 
-// LIKE and WISHLIST are the two interactions this UI can honestly produce.
-// VIEW needs a product page and PURCHASE a checkout, and there is neither.
+// LIKE, WISHLIST and VIEW (from the product page) are the interactions this
+// UI can honestly produce. PURCHASE needs a checkout, and there is none.
 function interact(productId, kind) {
   return request('/api/me/interactions', {
     method: 'POST',

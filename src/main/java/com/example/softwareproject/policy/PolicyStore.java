@@ -310,9 +310,9 @@ public class PolicyStore {
         }
     }
 
-    /** A stored policy, with the reasons it cannot be used if there are any. */
     /**
-     * A stored policy as the administration screens see it. definition is the
+     * A stored policy as the administration screens see it, with the reasons
+     * it cannot be used if there are any. definition is the
      * JSON as stored, unparsed, so that a policy which no longer validates
      * can still be read in order to be fixed.
      */

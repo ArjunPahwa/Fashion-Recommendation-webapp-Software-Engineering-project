@@ -217,9 +217,11 @@ For the author to confirm or overturn:
 7. **Duration is `finishedAt − startedAt`**, shown in milliseconds; a run
    that has not started or finished shows a dash. Queued time is shown
    separately.
-8. **Both import buttons are disabled while either import runs.** The
-   backend refuses a second import of the same type with 409 (defect 36);
-   the screen also says so if it happens.
+8. **Both import buttons are disabled while either import runs**, but only
+   while the Jobs tab stays open: the flag is component state, so leaving
+   the tab and returning re-enables them. The backend's 409 (defect 36) is
+   what actually prevents a second import, and the screen says so if it
+   happens.
 
 ### Verification
 
@@ -253,7 +255,43 @@ restart because the catalogue vectors live only in memory (defect 42's
 area): its first attempt failed until the catalogue was re-imported. The
 retry did what the scheduler specifies.
 
+## Review at the close
+
+The reviewer agent ran on `git diff origin/main...HEAD` (33 files; local
+`main` was stale and was fast-forwarded before measuring). It found nothing
+serious: no §1, §2b or §3 breach, every error shape the frontend handles
+matches the backend, each phase has its failing-test commit before its
+implementation, and both suites passed for it (Java 447, frontend 61).
+
+**Logged as defects 43 to 49, not fixed,** for the author to decide:
+blank priority sent as 0 (43, medium); registration reporting failure after
+the account was created (44); an unsaved schedule lost on toggle (45); no
+busy state, so a double click reads as someone else's conflict, and no
+reload after a 409 (46); the server's messages replaced with fixed text
+(47); `interactionsSkipped` left out of the import summary (48); the
+frontend suite not run in CI, pre-existing (49, medium).
+
+**Fixed at once, being documentation only:** a stale comment in `api.js`
+saying VIEW had no product page; two stacked javadoc comments on
+`StoredPolicy`; assistant decision 8, which claimed more than the screen
+does.
+
+**Tests that claim more than they check, noted:**
+- `ResponseTypesTest` passes `PolicyDetailResponse.definition` because
+  `Object` is in `java.*`. Its contents are maps, lists, strings and numbers
+  today, but the test cannot see inside it.
+- No frontend test renders under `StrictMode`, so the reason VIEW is
+  recorded at the click is untested.
+- The Register test's `/12/` checks a string the view itself holds.
+
+**Style, not acted on:** after a save the policy list re-sorts with
+`localeCompare`, which can differ from the database's collation for ids
+containing `-` or `_` until a reload; trimming and blank-to-null exist only
+in React.
+
 ## Still open
+
+- Defects 43 to 49.
 
 - Phase 3 clicked through in the browser as administrator, by the author.
 - Explanations in the frontend, disabled for now by the author.
