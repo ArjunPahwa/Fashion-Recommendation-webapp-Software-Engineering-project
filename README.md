@@ -110,6 +110,19 @@ Do this either through `POST /api/admin/catalog/import` and
 `POST /api/admin/customers/import`, or by triggering the `CATALOGUE_IMPORT`
 and `CUSTOMER_IMPORT` jobs at `/api/admin/jobs`.
 
+A customer creates an account from the sign-in page. The product cards in
+Recommendations, Catalogue and Wishlist let them like a product and add it to
+or remove it from their wishlist. Preferences records a colour and a product
+group.
+
+**Limitations of the frontend:**
+- **It produces only `LIKE` and `WISHLIST` interactions.** `VIEW` needs a
+  product page and `PURCHASE` a checkout, and there is neither. Imported
+  customers' histories contain all four kinds.
+- **Likes are remembered only for the session.** The API records a like but
+  has no endpoint that reads likes back. After a reload, a liked product
+  offers "Like" again, and liking it again records a second interaction.
+
 ### 4. Tests
 
 ```bash
@@ -120,8 +133,8 @@ and `CUSTOMER_IMPORT` jobs at `/api/admin/jobs`.
 ./scripts/f.sh
 ```
 
-The Java suite (393 tests) runs against a real PostgreSQL in Testcontainers,
-not H2, and needs no live model. The frontend suite uses Vitest. Each writes
+The Java suite (444 tests) runs against a real PostgreSQL in Testcontainers,
+not H2, and needs no live model. The frontend suite (34 tests) uses Vitest. Each writes
 its full output to `target/`. CI runs the Java suite on every push; the
 frontend suite is run locally.
 
