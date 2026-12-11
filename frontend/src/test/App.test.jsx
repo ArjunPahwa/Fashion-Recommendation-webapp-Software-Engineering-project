@@ -102,11 +102,11 @@ describe('App', () => {
 
     render(<App />);
     const choice = await screen.findByRole('combobox', { name: /theme/i });
-    expect(choice).toHaveValue('system');
+    expect(choice).toHaveValue('dark');
 
-    await userEvent.selectOptions(choice, 'dark');
+    await userEvent.selectOptions(choice, 'light');
 
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(localStorage.getItem('theme')).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('theme')).toBe('light');
   });
 });

@@ -20,19 +20,22 @@ function systemPrefersDark(dark) {
 const theme = () => document.documentElement.dataset.theme;
 
 describe('theme', () => {
-  it('follows the system by default', () => {
-    systemPrefersDark(true);
+  it('is dark by default, whatever the system prefers', () => {
+    // The author's decision: dark is the default. Following the system is
+    // still offered, as a choice.
+    systemPrefersDark(false);
 
     applyTheme();
 
-    expect(preference()).toBe('system');
+    expect(preference()).toBe('dark');
     expect(theme()).toBe('dark');
   });
 
-  it('keeps following the system when it changes, while the preference is system', () => {
+  it('follows the system when that is chosen, and remembers the choice', () => {
     const system = systemPrefersDark(false);
-    applyTheme();
+    setPreference('system');
     expect(theme()).toBe('light');
+    expect(localStorage.getItem('theme')).toBe('system');
 
     system.change(true);
 
@@ -57,14 +60,14 @@ describe('theme', () => {
 
     applyTheme();
 
-    expect(preference()).toBe('system');
-    expect(theme()).toBe('light');
+    expect(preference()).toBe('dark');
+    expect(theme()).toBe('dark');
   });
 
   it('works where the browser cannot report a preference', () => {
     // jsdom, and older browsers, have no matchMedia.
     applyTheme();
 
-    expect(theme()).toBe('light');
+    expect(theme()).toBe('dark');
   });
 });
